@@ -12,6 +12,17 @@ LLDP, CDP, mDNS, SSDP, SADP, ONVIF. Con eso dice qué es (cámara, access point,
 fabricante, cómo se llama y qué IP tiene. Después lo ubicás en el puerto del switch y en el rack, y sale un Excel por
 switch y por rack.
 
+## Descargar
+
+**[Descargar Linko 2.0 para Windows](https://github.com/Sitid/linko/releases/download/v2.0/Linko-2.0-windows-x64.exe)**
+(`Linko-2.0-windows-x64.exe`, 36 MB) · [la última versión y las anteriores](https://github.com/Sitid/linko/releases)
+
+- No se instala: se abre directo. Hace falta [Npcap](https://npcap.com/#download) para escuchar la placa de red.
+- El ejecutable no está firmado: si Windows muestra «Windows protegió su PC», tocá «Más información» y después
+  «Ejecutar de todas formas».
+- Los datos se guardan en `Documentos\Identificar equipo`. La base de nombres arranca vacía: los exports van en la
+  carpeta que abre «Abrir base».
+
 ## Qué hace
 
 - **Identificar:** escucha la placa de red sin transmitir nada. Solo si el equipo no dice su IP se puede preguntar por
