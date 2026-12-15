@@ -1,0 +1,9 @@
+# Lista blanca: solo se sube lo que está abajo. Lo demás (muestras, Viejo, el .exe, la configuración local y
+# Context.MD) tiene datos de la red real y no sale de esta PC.
+/*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/oui.csv
+!/rust/
+/rust/target/
