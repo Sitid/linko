@@ -1,0 +1,20 @@
+{
+ "linea": "",
+ "avisos": [],
+ "detalle": [],
+ "ip": "",
+ "nombre": "",
+ "tipo": "",
+ "marca": "",
+ "modelo": "",
+ "mac": "",
+ "fuente_nombre": "",
+ "equipos": 0,
+ "segundos": 0,
+ "puede_transmitir": true,
+ "pedir_sadp": false,
+ "identificado": false,
+ "grabado": "",
+ "categoria": "",
+ "respaldo": false
+}

@@ -1,0 +1,30 @@
+{
+ "linea": "Equipo · 169.254.10.10",
+ "avisos": [
+  "MAC aleatoria o local: la MAC no dice la marca",
+  "Tiene IP automática (169.254): está por DHCP y no encontró servidor",
+  "Manda tramas etiquetadas en la VLAN 45"
+ ],
+ "detalle": [
+  "Tipo: Desconocido (no alcanzan las señales)",
+  "",
+  "MAC 06:11:22:33:44:55 · (fabricante desconocido) · 2 tramas",
+  "   IP        169.254.10.10  · ARP gratuito · a los 0 s (la última vez, a los 2 s)",
+  "   Protocolos: ARP 1 · UDP 5001 1"
+ ],
+ "ip": "169.254.10.10",
+ "nombre": "",
+ "tipo": "Desconocido",
+ "marca": "",
+ "modelo": "",
+ "mac": "06:11:22:33:44:55",
+ "fuente_nombre": "",
+ "equipos": 1,
+ "segundos": 2,
+ "puede_transmitir": true,
+ "pedir_sadp": false,
+ "identificado": false,
+ "grabado": "",
+ "categoria": "Sin identificar",
+ "respaldo": false
+}

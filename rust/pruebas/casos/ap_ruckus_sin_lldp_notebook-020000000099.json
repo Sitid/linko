@@ -1,0 +1,26 @@
+{
+ "linea": "Equipo de red (Ruckus) · 10.0.100.51",
+ "avisos": [],
+ "detalle": [
+  "Tipo: Equipo de red (fabricante Ruckus)",
+  "",
+  "MAC 00:13:92:00:00:03 · Ruckus Wireless · 2 tramas",
+  "   IP        10.0.100.51  · ARP gratuito · a los 2 s",
+  "   Protocolos: DHCP 1 · ARP 1"
+ ],
+ "ip": "10.0.100.51",
+ "nombre": "",
+ "tipo": "Equipo de red",
+ "marca": "Ruckus",
+ "modelo": "",
+ "mac": "00:13:92:00:00:03",
+ "fuente_nombre": "",
+ "equipos": 1,
+ "segundos": 2,
+ "puede_transmitir": true,
+ "pedir_sadp": false,
+ "identificado": true,
+ "grabado": "",
+ "categoria": "Red",
+ "respaldo": false
+}

@@ -1,0 +1,8 @@
+"Zona","Nombre","IP"
+"x","pc01.dominio.local","10.0.0.5"
+"x","dcotrositio.dominio.local","192.168.1.20"
+"_msdcs","dc","10.0.0.9"
+"x","sw-prueba","10.0.0.50"
+"x","ForestDnsZones","10.0.0.8"
+"x","impresora-recepcion","10.0.0.30"
+"x","otro-nombre","10.0.0.60"

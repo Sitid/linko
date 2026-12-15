@@ -1,0 +1,35 @@
+{
+ "linea": "NVR (Hikvision DS-7608NI-K2) · 10.0.0.2 · graba 2 cámaras",
+ "avisos": [
+  "SADP: el equipo nunca se activó (sin configurar)"
+ ],
+ "detalle": [
+  "Tipo: NVR (modelo DS-7608NI-K2)",
+  "Graba 2 cámaras",
+  "",
+  "MAC 00:bc:99:00:00:01 · Hangzhou Hikvision Digital Technology Co.,Ltd. · 1 tramas",
+  "   IP        10.0.0.2  · SADP (Hikvision) · a los 0 s",
+  "   Modelo: DS-7608NI-K2",
+  "   Serie: DS-7608NI-K220240101AAWR123456",
+  "   Firmware: V5.7.3build 220112",
+  "   Gateway: 192.168.20.254",
+  "   DHCP: no (IP fija)",
+  "   Activado: no: nunca se configuró",
+  "   Protocolos: SADP 1"
+ ],
+ "ip": "10.0.0.2",
+ "nombre": "",
+ "tipo": "NVR / grabador",
+ "marca": "Hikvision",
+ "modelo": "DS-7608NI-K2",
+ "mac": "00:bc:99:00:00:01",
+ "fuente_nombre": "",
+ "equipos": 1,
+ "segundos": 0,
+ "puede_transmitir": true,
+ "pedir_sadp": false,
+ "identificado": true,
+ "grabado": "graba 2 cámaras",
+ "categoria": "Cámaras",
+ "respaldo": false
+}

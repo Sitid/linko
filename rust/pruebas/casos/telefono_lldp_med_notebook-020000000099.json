@@ -1,0 +1,30 @@
+{
+ "linea": "Teléfono (YEALINK SIP-T33G) · 10.0.0.40",
+ "avisos": [],
+ "detalle": [
+  "Tipo: Teléfono (se presenta como teléfono (LLDP/CDP))",
+  "",
+  "MAC 00:15:65:00:00:07 · XIAMEN YEALINK NETWORK TECHNOLOGY CO.,LTD · 2 tramas",
+  "   IP        10.0.0.40  · LLDP · a los 0 s",
+  "   Nombre    SIP-T33G  · LLDP",
+  "   Modelo: SIP-T33G",
+  "   Firmware: 124.86.0.40",
+  "   Fabricante (LLDP-MED): Yealink",
+  "   Protocolos: LLDP 1 · DHCP 1"
+ ],
+ "ip": "10.0.0.40",
+ "nombre": "",
+ "tipo": "Teléfono IP",
+ "marca": "YEALINK",
+ "modelo": "SIP-T33G",
+ "mac": "00:15:65:00:00:07",
+ "fuente_nombre": "",
+ "equipos": 1,
+ "segundos": 2,
+ "puede_transmitir": true,
+ "pedir_sadp": false,
+ "identificado": true,
+ "grabado": "",
+ "categoria": "Telefonía",
+ "respaldo": false
+}

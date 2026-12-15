@@ -1,0 +1,28 @@
+{
+ "linea": "PC pc01 (Intel Corporate) · pide IP por DHCP (antes tenía 10.0.0.5)",
+ "avisos": [],
+ "detalle": [
+  "Tipo: PC (fabricante Intel Corporate)",
+  "Nombre: pc01 (de la base: dns, coincide con DHCP, por la IP que tenía antes)",
+  "",
+  "MAC 00:12:f0:00:00:0b · Intel Corporate · 1 tramas",
+  "   IP        10.0.0.5  · DHCP (pide la IP que tenía antes) · a los 0 s",
+  "   Nombre    pc01  · DHCP",
+  "   Protocolos: DHCP 1"
+ ],
+ "ip": "10.0.0.5",
+ "nombre": "pc01",
+ "tipo": "PC / estación de trabajo",
+ "marca": "Intel Corporate",
+ "modelo": "",
+ "mac": "00:12:f0:00:00:0b",
+ "fuente_nombre": "base: dns, coincide con DHCP, por la IP que tenía antes",
+ "equipos": 1,
+ "segundos": 0,
+ "puede_transmitir": true,
+ "pedir_sadp": false,
+ "identificado": true,
+ "grabado": "",
+ "categoria": "Equipos",
+ "respaldo": false
+}

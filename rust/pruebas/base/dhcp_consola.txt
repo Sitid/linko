@@ -1,0 +1,4 @@
+Concesiones de direcciones
+Ayuda
+Dirección IP del cliente	Nombre	Expiración	Tipo	Id. único
+10.0.0.90	notebook-ventas.dominio.local	1/1/2027	DHCP	aa-bb-cc-00-00-90

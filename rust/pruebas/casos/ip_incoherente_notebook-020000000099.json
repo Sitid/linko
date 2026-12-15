@@ -1,0 +1,28 @@
+{
+ "linea": "Teléfono (YEALINK) · 192.168.20.205",
+ "avisos": [
+  "La base dice «Cámara portón» (camaras_prueba, cámara), pero el equipo es teléfono YEALINK: IP duplicada o export viejo"
+ ],
+ "detalle": [
+  "Tipo: Teléfono (fabricante YEALINK)",
+  "",
+  "MAC 00:15:65:00:00:07 · XIAMEN YEALINK NETWORK TECHNOLOGY CO.,LTD · 1 tramas",
+  "   IP        192.168.20.205  · ARP gratuito · a los 0 s",
+  "   Protocolos: ARP 1"
+ ],
+ "ip": "192.168.20.205",
+ "nombre": "",
+ "tipo": "Teléfono IP",
+ "marca": "YEALINK",
+ "modelo": "",
+ "mac": "00:15:65:00:00:07",
+ "fuente_nombre": "",
+ "equipos": 1,
+ "segundos": 0,
+ "puede_transmitir": true,
+ "pedir_sadp": false,
+ "identificado": true,
+ "grabado": "",
+ "categoria": "Telefonía",
+ "respaldo": false
+}

@@ -1,0 +1,26 @@
+{
+ "linea": "PC (REALTEK) · 10.0.0.73",
+ "avisos": [],
+ "detalle": [
+  "Tipo: PC (fabricante REALTEK)",
+  "",
+  "MAC 00:e0:4c:00:00:05 · REALTEK SEMICONDUCTOR CORP. · 3 tramas",
+  "   IP        10.0.0.73  · ARP gratuito · a los 5 s",
+  "   Protocolos: tramas malformadas 2 · ARP 1"
+ ],
+ "ip": "10.0.0.73",
+ "nombre": "",
+ "tipo": "PC / estación de trabajo",
+ "marca": "REALTEK",
+ "modelo": "",
+ "mac": "00:e0:4c:00:00:05",
+ "fuente_nombre": "",
+ "equipos": 1,
+ "segundos": 5,
+ "puede_transmitir": true,
+ "pedir_sadp": false,
+ "identificado": true,
+ "grabado": "",
+ "categoria": "Equipos",
+ "respaldo": false
+}

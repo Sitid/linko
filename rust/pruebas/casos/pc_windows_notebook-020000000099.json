@@ -1,0 +1,30 @@
+{
+ "linea": "PC WKS-PRUEBA (REALTEK) · 10.0.0.70",
+ "avisos": [],
+ "detalle": [
+  "Tipo: PC (fabricante REALTEK)",
+  "Nombre: WKS-PRUEBA (de la base: ad, coincide con DHCP)",
+  "",
+  "MAC 00:e0:4c:00:00:05 · REALTEK SEMICONDUCTOR CORP. · 3 tramas",
+  "   IP        10.0.0.70  · NetBIOS · a los 2 s (la última vez, a los 5 s)",
+  "   Nombre    WKS-PRUEBA  · DHCP",
+  "   Clase de fabricante (DHCP 60): MSFT 5.0",
+  "   Huella DHCP (opción 55): 1,3,6,15,31,33,43,44,46,47,119,121,249,252",
+  "   Protocolos: NetBIOS 2 · DHCP 1"
+ ],
+ "ip": "10.0.0.70",
+ "nombre": "WKS-PRUEBA",
+ "tipo": "PC / estación de trabajo",
+ "marca": "REALTEK",
+ "modelo": "",
+ "mac": "00:e0:4c:00:00:05",
+ "fuente_nombre": "base: ad, coincide con DHCP",
+ "equipos": 1,
+ "segundos": 5,
+ "puede_transmitir": true,
+ "pedir_sadp": false,
+ "identificado": true,
+ "grabado": "",
+ "categoria": "Equipos",
+ "respaldo": false
+}

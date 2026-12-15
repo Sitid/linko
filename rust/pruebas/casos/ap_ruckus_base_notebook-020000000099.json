@@ -1,0 +1,30 @@
+{
+ "linea": "AP AP14 (Ruckus) · 10.0.100.14",
+ "avisos": [],
+ "detalle": [
+  "Tipo: AP (se presenta como AP (LLDP))",
+  "Nombre: AP14 (de la base: aps_prueba)",
+  "",
+  "MAC 00:13:92:00:00:03 · Ruckus Wireless · 1 tramas",
+  "   IP        10.0.100.14  · LLDP · a los 0 s",
+  "   Nombre    AP-VIEJO  · LLDP",
+  "   Descripción (LLDP): Ruckus R510",
+  "   Nombre que anuncia: AP-VIEJO (LLDP)",
+  "   Protocolos: LLDP 1"
+ ],
+ "ip": "10.0.100.14",
+ "nombre": "AP14",
+ "tipo": "AP wifi",
+ "marca": "Ruckus",
+ "modelo": "",
+ "mac": "00:13:92:00:00:03",
+ "fuente_nombre": "base: aps_prueba",
+ "equipos": 1,
+ "segundos": 0,
+ "puede_transmitir": true,
+ "pedir_sadp": false,
+ "identificado": true,
+ "grabado": "",
+ "categoria": "Wifi",
+ "respaldo": false
+}

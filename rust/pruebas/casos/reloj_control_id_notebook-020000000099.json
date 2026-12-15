@@ -1,0 +1,32 @@
+{
+ "linea": "Reloj otro-nombre (Control iD) · 10.0.0.60",
+ "avisos": [
+  "La IP 10.0.0.60 figura con otros nombres en la base: Reloj comedor (relojes_prueba)"
+ ],
+ "detalle": [
+  "Tipo: Reloj (fabricante Control iD)",
+  "Nombre: otro-nombre (de la base: dns)",
+  "",
+  "MAC fc:52:ce:00:00:04 · Control iD · 4 tramas",
+  "   IP        10.0.0.60  · ARP · a los 2 s (la última vez, a los 8 s)",
+  "   Nombre    ControlID-iDFace  · DHCP",
+  "   Nombre que anuncia: ControlID-iDFace (DHCP)",
+  "   Pregunta por: 10.0.0.254, 10.0.0.1  (su gateway o su servidor)",
+  "   Protocolos: ARP 3 · DHCP 1"
+ ],
+ "ip": "10.0.0.60",
+ "nombre": "otro-nombre",
+ "tipo": "Reloj / control de acceso",
+ "marca": "Control iD",
+ "modelo": "",
+ "mac": "fc:52:ce:00:00:04",
+ "fuente_nombre": "base: dns",
+ "equipos": 1,
+ "segundos": 7,
+ "puede_transmitir": true,
+ "pedir_sadp": false,
+ "identificado": true,
+ "grabado": "",
+ "categoria": "Relojes",
+ "respaldo": false
+}

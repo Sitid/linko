@@ -1,0 +1,31 @@
+{
+ "linea": "PC notebook-ventas · 10.0.0.91",
+ "avisos": [
+  "MAC aleatoria o local: la MAC no dice la marca"
+ ],
+ "detalle": [
+  "Tipo: PC (nombre «notebook-x»)",
+  "Nombre: notebook-ventas (de la base: dhcp_consola)",
+  "",
+  "MAC aa:bb:cc:00:00:90 · (fabricante desconocido) · 2 tramas",
+  "   IP        10.0.0.91  · ARP gratuito · a los 2 s",
+  "   Nombre    notebook-x  · DHCP",
+  "   Nombre que anuncia: notebook-x (DHCP)",
+  "   Protocolos: DHCP 1 · ARP 1"
+ ],
+ "ip": "10.0.0.91",
+ "nombre": "notebook-ventas",
+ "tipo": "PC / estación de trabajo",
+ "marca": "",
+ "modelo": "",
+ "mac": "aa:bb:cc:00:00:90",
+ "fuente_nombre": "base: dhcp_consola",
+ "equipos": 1,
+ "segundos": 2,
+ "puede_transmitir": true,
+ "pedir_sadp": false,
+ "identificado": true,
+ "grabado": "",
+ "categoria": "Equipos",
+ "respaldo": false
+}

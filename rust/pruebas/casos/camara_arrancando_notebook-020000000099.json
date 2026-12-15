@@ -1,0 +1,29 @@
+{
+ "linea": "Cámara (Hikvision) · arrancando (IP provisoria 192.0.0.64)",
+ "avisos": [
+  "Está arrancando: 192.0.0.64 es una IP provisoria del cargador de arranque. La IP real aparece cuando termina (una cámara tarda 1 o 2 minutos)",
+  "Hikvision sin respuesta SADP todavía: el modelo dice si es cámara, NVR o terminal"
+ ],
+ "detalle": [
+  "Tipo: Cámara (fabricante Hikvision)",
+  "",
+  "MAC 00:bc:99:00:00:01 · Hangzhou Hikvision Digital Technology Co.,Ltd. · 1 tramas",
+  "   IP        192.0.0.64  · arranque (el cargador busca un servidor TFTP) · a los 0 s",
+  "   Protocolos: ARP 1"
+ ],
+ "ip": "",
+ "nombre": "",
+ "tipo": "Cámara IP",
+ "marca": "Hikvision",
+ "modelo": "",
+ "mac": "00:bc:99:00:00:01",
+ "fuente_nombre": "",
+ "equipos": 1,
+ "segundos": 0,
+ "puede_transmitir": true,
+ "pedir_sadp": true,
+ "identificado": false,
+ "grabado": "",
+ "categoria": "Cámaras",
+ "respaldo": false
+}

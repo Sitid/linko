@@ -1,0 +1,228 @@
+{
+ "por_mac": {
+  "aa:bb:cc:00:00:90": [
+   "10.0.0.90",
+   "notebook-ventas",
+   "dhcp_consola"
+  ]
+ },
+ "por_ip": {
+  "10.0.0.70": [
+   "wks-prueba",
+   "ad",
+   "Windows 11 Pro"
+  ],
+  "10.0.0.80": [
+   "srv-archivos",
+   "ad",
+   "Windows Server 2019"
+  ],
+  "10.0.100.14": [
+   "AP14",
+   "aps_prueba",
+   ""
+  ],
+  "10.0.100.15": [
+   "AP-NUEVO",
+   "aps_prueba",
+   ""
+  ],
+  "10.0.0.5": [
+   "pc01",
+   "dns",
+   ""
+  ],
+  "192.168.1.20": [
+   "dcotrositio",
+   "dns",
+   ""
+  ],
+  "10.0.0.50": [
+   "sw-prueba",
+   "dns",
+   ""
+  ],
+  "10.0.0.30": [
+   "impresora-recepcion",
+   "dns",
+   ""
+  ],
+  "10.0.0.60": [
+   "otro-nombre",
+   "dns",
+   ""
+  ],
+  "10.0.0.90": [
+   "notebook-ventas",
+   "dhcp_consola",
+   ""
+  ],
+  "192.168.20.205": [
+   "Cámara portón",
+   "camaras_prueba",
+   ""
+  ],
+  "192.168.20.208": [
+   "Cámara Depósito",
+   "camaras_prueba",
+   ""
+  ]
+ },
+ "todos": [
+  [
+   "10.0.0.70",
+   [
+    [
+     "wks-prueba",
+     "ad",
+     ""
+    ]
+   ]
+  ],
+  [
+   "10.0.0.80",
+   [
+    [
+     "srv-archivos",
+     "ad",
+     ""
+    ]
+   ]
+  ],
+  [
+   "10.0.100.14",
+   [
+    [
+     "AP14",
+     "aps_prueba",
+     ""
+    ]
+   ]
+  ],
+  [
+   "10.0.100.15",
+   [
+    [
+     "AP-NUEVO",
+     "aps_prueba",
+     ""
+    ]
+   ]
+  ],
+  [
+   "10.0.0.5",
+   [
+    [
+     "pc01",
+     "dns",
+     ""
+    ]
+   ]
+  ],
+  [
+   "192.168.1.20",
+   [
+    [
+     "dcotrositio",
+     "dns",
+     ""
+    ]
+   ]
+  ],
+  [
+   "10.0.0.50",
+   [
+    [
+     "sw-prueba",
+     "dns",
+     ""
+    ]
+   ]
+  ],
+  [
+   "10.0.0.30",
+   [
+    [
+     "impresora-recepcion",
+     "dns",
+     ""
+    ]
+   ]
+  ],
+  [
+   "10.0.0.60",
+   [
+    [
+     "otro-nombre",
+     "dns",
+     ""
+    ],
+    [
+     "Reloj comedor",
+     "relojes_prueba",
+     ""
+    ]
+   ]
+  ],
+  [
+   "10.0.0.90",
+   [
+    [
+     "notebook-ventas",
+     "dhcp_consola",
+     ""
+    ]
+   ]
+  ],
+  [
+   "192.168.20.205",
+   [
+    [
+     "Cámara portón",
+     "camaras_prueba",
+     "DVR 10.0.0.2 · canal 3"
+    ]
+   ]
+  ],
+  [
+   "192.168.20.206",
+   [
+    [
+     "",
+     "camaras_prueba",
+     "DVR 10.0.0.2 · canal 4"
+    ]
+   ]
+  ],
+  [
+   "192.168.20.207",
+   [
+    [
+     "",
+     "camaras_prueba",
+     "DVR 10.0.0.3 · canal 1"
+    ]
+   ]
+  ],
+  [
+   "192.168.20.208",
+   [
+    [
+     "Cámara Depósito",
+     "camaras_prueba",
+     "DVR 10.0.0.3 · canal 2"
+    ]
+   ]
+  ]
+ ],
+ "grabadores": [
+  [
+   "10.0.0.2",
+   2
+  ],
+  [
+   "10.0.0.3",
+   2
+  ]
+ ]
+}

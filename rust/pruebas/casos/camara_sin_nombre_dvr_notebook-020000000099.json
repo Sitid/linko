@@ -1,0 +1,33 @@
+{
+ "linea": "Cámara sin nombre (Hikvision DS-2CD1123G0E-I) · 192.168.20.206 · DVR 10.0.0.2 · canal 4",
+ "avisos": [],
+ "detalle": [
+  "Tipo: Cámara (modelo DS-2CD1123G0E-I)",
+  "Nombre: (sin nombre) (de la base: camaras_prueba (cargada sin nombre))",
+  "Se graba en: DVR 10.0.0.2 · canal 4",
+  "",
+  "MAC 00:bc:99:00:00:01 · Hangzhou Hikvision Digital Technology Co.,Ltd. · 1 tramas",
+  "   IP        192.168.20.206  · SADP (Hikvision) · a los 0 s",
+  "   Modelo: DS-2CD1123G0E-I",
+  "   Serie: DS-2CD1123G0E-I20240101AAWR123456",
+  "   Firmware: V5.7.3build 220112",
+  "   Gateway: 192.168.20.254",
+  "   DHCP: no (IP fija)",
+  "   Protocolos: SADP 1"
+ ],
+ "ip": "192.168.20.206",
+ "nombre": "",
+ "tipo": "Cámara IP",
+ "marca": "Hikvision",
+ "modelo": "DS-2CD1123G0E-I",
+ "mac": "00:bc:99:00:00:01",
+ "fuente_nombre": "base: camaras_prueba (cargada sin nombre)",
+ "equipos": 1,
+ "segundos": 0,
+ "puede_transmitir": true,
+ "pedir_sadp": false,
+ "identificado": true,
+ "grabado": "DVR 10.0.0.2 · canal 4",
+ "categoria": "Cámaras",
+ "respaldo": false
+}

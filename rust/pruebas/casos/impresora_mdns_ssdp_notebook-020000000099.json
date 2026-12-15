@@ -1,0 +1,32 @@
+{
+ "linea": "impresora-recepcion (Brother industries Brother HL-L2350DW) · 10.0.0.30",
+ "avisos": [],
+ "detalle": [
+  "Tipo: Impresora (fabricante Brother industries)",
+  "Nombre: impresora-recepcion (de la base: dns)",
+  "",
+  "MAC 00:1b:a9:00:00:08 · Brother industries, LTD. · 2 tramas",
+  "   IP        10.0.0.30  · mDNS · a los 0 s (la última vez, a los 2 s)",
+  "   Nombre    BRN001122334455  · mDNS",
+  "   Modelo: Brother HL-L2350DW",
+  "   Servidor (SSDP): repetido",
+  "   Descripción UPnP: http://10.0.0.30:80/desc.xml",
+  "   Nombre que anuncia: BRN001122334455 (mDNS)",
+  "   Protocolos: mDNS 1 · SSDP 1"
+ ],
+ "ip": "10.0.0.30",
+ "nombre": "impresora-recepcion",
+ "tipo": "Impresora",
+ "marca": "Brother industries",
+ "modelo": "Brother HL-L2350DW",
+ "mac": "00:1b:a9:00:00:08",
+ "fuente_nombre": "base: dns",
+ "equipos": 1,
+ "segundos": 2,
+ "puede_transmitir": true,
+ "pedir_sadp": false,
+ "identificado": true,
+ "grabado": "",
+ "categoria": "Equipos",
+ "respaldo": false
+}

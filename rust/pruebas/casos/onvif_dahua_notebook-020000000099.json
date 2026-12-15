@@ -1,0 +1,29 @@
+{
+ "linea": "Camara Patio (Dahua IPC-HFW1230S) · 10.0.0.45",
+ "avisos": [],
+ "detalle": [
+  "Tipo: Cámara (fabricante Dahua)",
+  "",
+  "MAC 08:ed:ed:00:00:09 · Zhejiang Dahua Technology Co., Ltd. · 1 tramas",
+  "   IP        10.0.0.45  · ONVIF · a los 0 s",
+  "   Nombre    Camara Patio  · ONVIF",
+  "   Modelo: IPC-HFW1230S",
+  "   Ubicación (ONVIF): Patio Norte",
+  "   Protocolos: ONVIF 1"
+ ],
+ "ip": "10.0.0.45",
+ "nombre": "Camara Patio",
+ "tipo": "Cámara IP",
+ "marca": "Dahua",
+ "modelo": "IPC-HFW1230S",
+ "mac": "08:ed:ed:00:00:09",
+ "fuente_nombre": "ONVIF",
+ "equipos": 1,
+ "segundos": 0,
+ "puede_transmitir": true,
+ "pedir_sadp": false,
+ "identificado": true,
+ "grabado": "",
+ "categoria": "Cámaras",
+ "respaldo": false
+}

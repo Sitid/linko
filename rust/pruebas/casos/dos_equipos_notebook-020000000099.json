@@ -1,0 +1,33 @@
+{
+ "linea": "PC (REALTEK) · 10.0.0.71",
+ "avisos": [
+  "Hablaron 2 equipos por este cable: ¿un switch chico, o una PC con máquinas virtuales?"
+ ],
+ "detalle": [
+  "No se transmite nada: hablaron 2 equipos por el cable.",
+  "Tipo: PC (fabricante REALTEK)",
+  "",
+  "MAC 00:e0:4c:00:00:05 · REALTEK SEMICONDUCTOR CORP. · 1 tramas",
+  "   IP        10.0.0.71  · ARP gratuito · a los 0 s",
+  "   Protocolos: ARP 1",
+  "",
+  "MAC 00:12:f0:00:00:0b · Intel Corporate · 1 tramas",
+  "   IP        10.0.0.72  · ARP gratuito · a los 2 s",
+  "   Protocolos: ARP 1"
+ ],
+ "ip": "10.0.0.71",
+ "nombre": "",
+ "tipo": "PC / estación de trabajo",
+ "marca": "REALTEK",
+ "modelo": "",
+ "mac": "00:e0:4c:00:00:05",
+ "fuente_nombre": "",
+ "equipos": 2,
+ "segundos": 2,
+ "puede_transmitir": false,
+ "pedir_sadp": false,
+ "identificado": true,
+ "grabado": "",
+ "categoria": "Equipos",
+ "respaldo": false
+}

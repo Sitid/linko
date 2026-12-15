@@ -1,0 +1,29 @@
+{
+ "linea": "Cámara (Hikvision) · 192.168.1.64",
+ "avisos": [
+  "192.168.1.64 es la IP de fábrica de Hikvision: el equipo nunca se configuró (no se cruza con la base)",
+  "Hikvision sin respuesta SADP todavía: el modelo dice si es cámara, NVR o terminal"
+ ],
+ "detalle": [
+  "Tipo: Cámara (fabricante Hikvision)",
+  "",
+  "MAC 00:bc:99:00:00:01 · Hangzhou Hikvision Digital Technology Co.,Ltd. · 1 tramas",
+  "   IP        192.168.1.64  · ARP gratuito · a los 0 s",
+  "   Protocolos: ARP 1"
+ ],
+ "ip": "192.168.1.64",
+ "nombre": "",
+ "tipo": "Cámara IP",
+ "marca": "Hikvision",
+ "modelo": "",
+ "mac": "00:bc:99:00:00:01",
+ "fuente_nombre": "",
+ "equipos": 1,
+ "segundos": 0,
+ "puede_transmitir": true,
+ "pedir_sadp": true,
+ "identificado": true,
+ "grabado": "",
+ "categoria": "Cámaras",
+ "respaldo": false
+}
