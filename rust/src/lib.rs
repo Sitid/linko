@@ -1,4 +1,18 @@
 //! Linko (antes Identificar equipo 2): el motor (sin ventana), para el ejecutable y para las pruebas.
 
+pub mod analizador;
+pub mod base;
+pub mod carpetas;
+pub mod config_switch;
+pub mod consola;
+pub mod csvpy;
+pub mod escucha;
+pub mod excel;
+pub mod modelo;
+pub mod npcap;
+pub mod pcapng;
+pub mod red;
+pub mod reglas;
+pub mod ui;
 
 pub const VERSION: &str = "2.0";

@@ -23,6 +23,10 @@ egui = "0.37"
 name = "identificar_equipo"
 path = "src/lib.rs"
 
+[[bin]]
+name = "Linko"
+path = "src/main.rs"
+
 [profile.release]
 opt-level = 3
 lto = "thin"
