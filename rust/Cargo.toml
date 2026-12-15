@@ -1,0 +1,64 @@
+[package]
+name = "identificar-equipo"
+build = "build.rs"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+calamine = "0.26"
+eframe = "0.37"
+libloading = "0.9.1"
+percent-encoding = "2.3.2"
+regex = "1.13.2"
+rfd = "0.18.0"
+rust_xlsxwriter = "0.80"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+unicode-normalization = "0.1.26"
+zip = { version = "~2.2", default-features = false, features = ["deflate"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_Security", "Win32_System_Console", "Win32_Devices_Communication", "Win32_Storage_FileSystem", "Win32_System_IO"] }
+egui = "0.37"
+
+[lib]
+name = "identificar_equipo"
+path = "src/lib.rs"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+
+# Solo el código del programa va optimizado en el perfil de prueba: las librerías y los scripts de armado quedan como
+# estaban (en esta PC el antivirus borra los scripts de armado nuevos, como los que genera el perfil release).
+[profile.dev.package.identificar-equipo]
+opt-level = 3
+debug = false
+
+# Las librerías que dibujan la ventana y las letras, también optimizadas: sin esto el zoom del rack va a tirones.
+# Ninguna tiene script de armado, así que no aparece nada nuevo que el antivirus pueda borrar.
+[profile.dev.package.egui]
+opt-level = 3
+[profile.dev.package.epaint]
+opt-level = 3
+[profile.dev.package.emath]
+opt-level = 3
+[profile.dev.package.ecolor]
+opt-level = 3
+[profile.dev.package.egui_glow]
+opt-level = 3
+[profile.dev.package.skrifa]
+opt-level = 3
+[profile.dev.package.read-fonts]
+opt-level = 3
+[profile.dev.package.font-types]
+opt-level = 3
+[profile.dev.package.harfrust]
+opt-level = 3
+[profile.dev.package.vello_cpu]
+opt-level = 3
+[profile.dev.package.vello_common]
+opt-level = 3
+[profile.dev.package.fearless_simd]
+opt-level = 3
+[profile.dev.package.kurbo]
+opt-level = 3
