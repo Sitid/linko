@@ -4,6 +4,8 @@
 
 Qué hay en la punta de un cable de red, y en qué puerto de qué switch y de qué rack va.
 
+![La ventana de Linko: el rótulo con la lectura y la regla de pasos, un switch con un uplink en la boca 20 y el rack con sus cables](rust/portada.png)
+
 Linko es un programa para Windows pensado para relevar una red cableada. Conectás el cable a la notebook (con un
 inyector PoE si el equipo se alimenta por el cable) y Linko escucha lo que el equipo anuncia al arrancar: DHCP, ARP,
 LLDP, CDP, mDNS, SSDP, SADP, ONVIF. Con eso dice qué es (cámara, access point, teléfono, reloj, impresora, PC…), de qué
