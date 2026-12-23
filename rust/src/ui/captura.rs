@@ -122,21 +122,25 @@ fn captura() {
     let mut tex = HashMap::new();
     let mut t = 1.0;
     let mut sacar = |v: &mut Ventana, nombre: &str| {
-        let mut ultima = None;
+        let (mut ultima, mut tardo) = (None, std::time::Duration::ZERO);
         for _ in 0..4 {
             t += 0.5;
             let entrada = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(ANCHO as f32, ALTO as f32))),
                                            time: Some(t), ..Default::default() };
+            let inicio = std::time::Instant::now();
             let mut salida = ctx.run_ui(entrada, |ui| {
                 v.logic(ui.ctx(), &mut frame);
                 v.ui(ui, &mut frame);
             });
+            tardo = inicio.elapsed();
             aplicar(&mut tex, &salida.textures_delta);
             salida.textures_delta.clear();
             ultima = Some(salida);
         }
         let s = ultima.unwrap();
+        let inicio = std::time::Instant::now();
         let prims = ctx.tessellate(s.shapes, s.pixels_per_point);
+        println!("{nombre}: {:.1} ms de cuadro y {:.1} de triángulos", tardo.as_secs_f64() * 1e3, inicio.elapsed().as_secs_f64() * 1e3);
         bmp(&carpeta.join(format!("{nombre}.bmp")), &pintar(&prims, &tex));
     };
 
@@ -151,7 +155,92 @@ fn captura() {
     sacar(&mut v, "2-identificado");
     v.puerto_switch = None;
     v.pestana = Pestana::Rack;
+    v.est_rack.tres_d = false;
     sacar(&mut v, "3-rack");
+    for (i, nombre) in ["Oficina", "Piso 2", "Servidores"].iter().enumerate() {
+        if v.taller.rack(nombre).is_none() {
+            v.taller.crear_de_plantilla(nombre, &crate::catalogo::PLANTILLAS[i]);
+        }
+    }
+    v.est_rack.elegido = Some("Piso 2".into());
+    let poe = v.taller.rack("Piso 2").unwrap().equipos.iter().find(|(_, u)| **u == 4).unwrap().0.clone();
+    for (p, grupo) in (1..=20).zip([1, 1, 2, 3, 1].into_iter().cycle()) {
+        v.taller.poner(&poe, p, &[("nombre", format!("Equipo {p}")), ("grupo", GRUPOS[grupo].0.to_string())]);
+    }
+    sacar(&mut v, "7-rack-2d");
+    v.est_rack.atras = true;
+    sacar(&mut v, "8-rack-2d-atras");
+    v.est_rack.tres_d = true;
+    let vista = |v: &mut Ventana, i: usize| {
+        let (_, giro, altura) = rack3d::VISTAS[i];
+        v.est_rack.meta3 = Some(rack3d::Camara { giro, altura, zoom: 1.0, corrido: Vec2::ZERO });
+        v.est_rack.area_vista = None; // como si cambiara el tamaño: encuadra de nuevo
+    };
+    sacar(&mut v, "9-rack-3d");
+    for (i, nombre) in [(1, "frente"), (2, "atras"), (3, "costado"), (4, "arriba")] {
+        vista(&mut v, i);
+        sacar(&mut v, &format!("9-rack-3d-{nombre}"));
+    }
+    vista(&mut v, 0);
+    v.est_rack.marcar_equipo(&poe);
+    sacar(&mut v, "10-equipo");
+    for (solapa, nombre) in [(rack_paneles::Solapa::Controles, "controles"), (rack_paneles::Solapa::Cables, "cables"), (rack_paneles::Solapa::Energia, "energia"),
+                             (rack_paneles::Solapa::Red, "red"), (rack_paneles::Solapa::Materiales, "materiales"), (rack_paneles::Solapa::Optimizar, "optimizar"),
+                             (rack_paneles::Solapa::Instalar, "instalar")] {
+        v.est_rack.solapa = solapa;
+        sacar(&mut v, &format!("10-{nombre}"));
+    }
+    v.est_rack.elegido = Some("Sala 2".into());
+    v.taller.crear_de_plantilla("Sala 2", &crate::catalogo::PLANTILLAS[2]);
+    let modelo = |c| crate::catalogo::buscar(c).unwrap();
+    v.taller.agregar_modelo_en("Sala 2", modelo("Aruba CX 6200F 24G PoE4"), Some(12), true);
+    let nuevos = crate::energia::proponer(v.taller.rack("Sala 2").unwrap(), &v.taller.por_id());
+    v.taller.enchufar("Sala 2", &nuevos);
+    v.taller.plan.vlans = crate::plan_red::PlanRed::de_ejemplo();
+    v.est_rack.solapa = rack_paneles::Solapa::Energia;
+    vista(&mut v, 0);
+    sacar(&mut v, "11-servidores");
+    v.est_rack.camara = None;
+    v.est_rack.meta3 = Some(rack3d::Camara { giro: 2.5, altura: 0.3, zoom: 1.0, corrido: Vec2::ZERO });
+    v.est_rack.area_vista = None;
+    v.est_rack.solapa = rack_paneles::Solapa::Red;
+    sacar(&mut v, "11-servidores-atras");
+    let mut cerca = v.est_rack.meta3.unwrap();
+    cerca.zoom *= 2.6;
+    cerca.corrido = Vec2::new(0.0, 330.0);
+    (v.est_rack.meta3, v.est_rack.camara) = (Some(cerca), Some(cerca));
+    sacar(&mut v, "11-servidores-atras-cerca");
+    v.est_rack.tres_d = false;
+    v.est_rack.solapa = rack_paneles::Solapa::Instalar;
+    v.est_rack.meta = None;
+    v.est_rack.vista = None;
+    sacar(&mut v, "11-servidores-2d-atras");
+    let mut cerca = v.est_rack.meta.unwrap();
+    cerca.zoom *= 2.8;
+    cerca.centro.y *= 0.4;
+    (v.est_rack.meta, v.est_rack.vista) = (Some(cerca), Some(cerca));
+    sacar(&mut v, "11-servidores-2d-atras-cerca");
+    v.est_rack.tres_d = true;
+    let r = v.taller.rack("Sala 2").unwrap();
+    std::fs::write(carpeta.join("informe.pdf"), crate::informe::armar(&v.taller, r)).unwrap();
+    let id = r.equipos.keys().find(|id| v.taller.switch(id).is_some_and(|s| s.es_red() && s.tipo == SWITCH_T)).unwrap().clone();
+    v.dialogo = Some(Dialogo::config(&v.taller, "Sala 2", &id, Idioma::ArubaCx));
+    sacar(&mut v, "15-config");
+    (v.taller.plan.sitio, v.taller.plan.patron) = ("CENTRAL".into(), crate::plan_red::PATRONES[2].into());
+    v.dialogo = Some(Dialogo::Renombrar(crate::plan_red::renombres(&v.taller, "Sala 2")));
+    sacar(&mut v, "17-renombrar");
+    v.dialogo = Some(Dialogo::ModeloPropio { modelo: Default::default(), error: String::new() });
+    sacar(&mut v, "16-modelo-propio");
+    v.dialogo = None;
+    v.est_rack.sala = true;
+    vista(&mut v, 0);
+    sacar(&mut v, "12-sala");
+    v.dialogo = Some(Dialogo::NombreRack { renombrar: None, nombre: "Piso 3".into(), plantilla: 2 });
+    sacar(&mut v, "13-nuevo");
+    v.dialogo = None;
+    v.pestana = Pestana::Juntos;
+    v.est_rack.sala = false;
+    sacar(&mut v, "14-switch-y-rack");
     v.pestana = Pestana::Consola;
     sacar(&mut v, "4-consola");
     v.pestana = Pestana::Switch;

@@ -192,7 +192,7 @@ pub fn panel(ui: &mut Ui, est: &mut EstadoConsola, taller: &mut Taller, campo: &
     if let Some((texto, nombre, origen, incompleta)) = &est.leida {
         tarjeta().show(ui, |ui| {
             let titulo = if nombre.is_empty() { "Configuración leída".to_string() } else { format!("Configuración de «{nombre}»") };
-            ui.label(RichText::new(titulo).strong());
+            ui.label(RichText::new(titulo).font(super::comun::media(14.0)));
             ui.weak(origen.as_str());
             ui.horizontal(|ui| {
                 ui.label("Guardarla en el switch:");

@@ -9,21 +9,43 @@ use std::path::PathBuf;
 struct Banco {
     ctx: egui::Context,
     t: f64,
+    tam: Vec2,
+    /// los textos que se vieron en el último cuadro y dónde
+    textos: Vec<(String, Pos2)>,
+}
+
+fn textos(forma: &egui::Shape, visible: Rect, van: &mut Vec<(String, Pos2)>) {
+    match forma {
+        egui::Shape::Vec(v) => v.iter().for_each(|f| textos(f, visible, van)),
+        egui::Shape::Text(t) if visible.contains(t.visual_bounding_rect().center()) => van.push((t.galley.text().to_string(), t.visual_bounding_rect().center())),
+        _ => {}
+    }
 }
 
 impl Banco {
     fn new() -> Banco {
-        Banco { ctx: egui::Context::default(), t: 1.0 }
+        Banco { ctx: egui::Context::default(), t: 1.0, tam: Vec2::new(1100.0, 900.0), textos: Vec::new() }
     }
 
     fn cuadro(&mut self, eventos: Vec<Event>, mut dibujar: impl FnMut(&mut egui::Ui)) {
         self.t += 0.6; // lejos entre sí: dos clics no cuentan como doble clic
-        let entrada = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1100.0, 900.0))), events: eventos,
+        let entrada = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.tam)), events: eventos,
                                  time: Some(self.t), ..Default::default() };
         let mut salida = self.ctx.run_ui(entrada, |ui| {
             egui::CentralPanel::default_margins().show(ui, |ui| dibujar(ui));
         });
         salida.textures_delta.clear(); // sin pantalla no hay quien suba las texturas
+        self.textos.clear();
+        for f in &salida.shapes {
+            textos(&f.shape, f.clip_rect, &mut self.textos);
+        }
+    }
+
+    /// Clic en el primer botón, casilla o solapa que diga eso.
+    fn tocar(&mut self, texto: &str, dibujar: &mut impl FnMut(&mut egui::Ui)) {
+        self.cuadro(vec![], &mut *dibujar);
+        let pos = self.textos.iter().find(|(t, _)| t == texto).unwrap_or_else(|| panic!("no se ve «{texto}»: {:?}", self.textos)).1;
+        self.clic(pos, PointerButton::Primary, dibujar);
     }
 
     fn clic(&mut self, pos: Pos2, boton: PointerButton, dibujar: &mut impl FnMut(&mut egui::Ui)) {
@@ -223,4 +245,134 @@ fn el_zoom_del_rack_reusa_las_letras() {
     // sin redondear, la vuelta subía casi lo mismo que la ida (6,3 MB contra 7,6); ahora solo lo que no se había visto
     assert!(vuelta * 10 < ida, "al alejar pasa por los mismos tamaños y no dibuja las letras de nuevo: ida {ida}, vuelta {vuelta}");
     assert!(ctx.fonts(|f| f.font_atlas_fill_ratio()) < 0.3, "el atlas de letras no se llena");
+}
+
+/// El mismo rack en 3D: los puertos dibujados en perspectiva se cablean con el mouse, el catálogo pone el equipo en la
+/// unidad elegida, arrastrar gira en vez de mover equipos, y Ctrl+Z deshace.
+#[test]
+fn rack_en_3d_con_el_mouse_catalogo_y_deshacer() {
+    let c = carpeta("ventana-3d");
+    let mut t = Taller::cargar(&c);
+    let a = t.crear_switch("SW-A", 24, 4, SWITCH_T);
+    let b = t.crear_switch("SW-B", 24, 4, SWITCH_T);
+    t.crear_rack("R");
+    t.agregar("R", &a);
+    t.agregar("R", &b);
+    let mut est = rack::EstadoRack::default();
+    est.tres_d = true;
+    let mut dialogo: Option<Dialogo> = None;
+    let mut banco = Banco::new();
+    macro_rules! con { ($banco:ident, $d:ident => $($que:tt)*) => {{
+        let mut $d = |ui: &mut egui::Ui| { rack::panel(ui, &mut est, &mut t, &mut dialogo, &c); };
+        $($que)*
+    }}}
+    let tecla = |key, modifiers| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+    con!(banco, d => banco.cuadro(vec![], &mut d); banco.cuadro(vec![], &mut d););
+
+    let pa = est.centro(&a, 3).expect("se ve el puerto 3 de SW-A");
+    con!(banco, d => banco.clic(pa, PointerButton::Primary, &mut d););
+    let pb = est.centro(&b, 7).unwrap();
+    con!(banco, d => banco.clic(pb, PointerButton::Primary, &mut d););
+    assert_eq!(t.rack("R").unwrap().cables, vec![Cable(a.clone(), 3, b.clone(), 7)]);
+
+    // girar no mueve el equipo que quedó bajo el mouse
+    let (antes, agarre) = (t.rack("R").unwrap().equipos.clone(), est.cuerpo(&b).unwrap().center());
+    let boton = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::default() };
+    con!(banco, d =>
+        banco.cuadro(vec![Event::PointerMoved(agarre)], &mut d);
+        banco.cuadro(vec![boton(agarre, true)], &mut d);
+        for i in 1..=5 { banco.cuadro(vec![Event::PointerMoved(agarre + Vec2::new(12.0 * i as f32, 0.0))], &mut d); }
+        banco.cuadro(vec![boton(agarre + Vec2::new(60.0, 0.0), false)], &mut d);
+        banco.cuadro(vec![], &mut d););
+    assert_eq!(t.rack("R").unwrap().equipos, antes);
+    assert!(est.centro(&b, 7).unwrap().distance(pb) > 3.0, "el rack giró");
+
+    // unidad 6 y después un modelo del catálogo
+    let hueco = est.hueco(6).expect("se ve la unidad 6 vacía");
+    con!(banco, d => banco.clic(hueco, PointerButton::Primary, &mut d););
+    con!(banco, d => banco.tocar("Aruba CX 4100i 12G PoE4", &mut d););
+    let r = t.rack("R").unwrap();
+    let nuevo = r.equipos.iter().find(|(id, _)| **id != a && **id != b).expect("el catálogo puso un equipo");
+    assert_eq!(*nuevo.1, 6, "en la unidad elegida");
+    assert!(t.switch(nuevo.0).unwrap().del_catalogo().is_some());
+
+    // deshacer: primero sale el equipo, después el cable; rehacer lo tiende de nuevo
+    con!(banco, d => banco.cuadro(vec![tecla(Key::Z, Modifiers::COMMAND)], &mut d); banco.cuadro(vec![], &mut d););
+    assert_eq!(t.rack("R").unwrap().equipos.len(), 2);
+    con!(banco, d => banco.cuadro(vec![tecla(Key::Z, Modifiers::COMMAND)], &mut d); banco.cuadro(vec![], &mut d););
+    assert!(t.rack("R").unwrap().cables.is_empty());
+    con!(banco, d => banco.cuadro(vec![tecla(Key::Y, Modifiers::COMMAND)], &mut d); banco.cuadro(vec![], &mut d););
+    assert_eq!(t.rack("R").unwrap().cables.len(), 1);
+
+    // deshacer las unidades: el número de la barra no las vuelve a poner
+    est.ed_unidades = 20;
+    con!(banco, d => banco.cuadro(vec![], &mut d););
+    assert_eq!(t.rack("R").unwrap().unidades, 20);
+    con!(banco, d => banco.cuadro(vec![], &mut d); banco.cuadro(vec![tecla(Key::Z, Modifiers::COMMAND)], &mut d); banco.cuadro(vec![], &mut d); banco.cuadro(vec![], &mut d););
+    assert_eq!(t.rack("R").unwrap().unidades, 12);
+}
+
+/// Lo de diseñar el rack, tocando los botones por su nombre: enchufar, el plan de VLAN, los precios, el optimizador, el
+/// modo instalador y dar vuelta un equipo. Cada cambio queda guardado y Ctrl+Z deshace los del rack.
+#[test]
+fn energia_red_optimizar_instalar_y_atras_por_sus_botones() {
+    use identificar_equipo::catalogo::buscar;
+    let c = carpeta("ventana-plan");
+    let mut t = Taller::cargar(&c);
+    t.crear_rack("R");
+    t.cambiar_unidades("R", 42).unwrap();
+    let sw = t.agregar_modelo_en("R", buscar("Aruba CX 6200F 48G PoE4").unwrap(), Some(1), false).unwrap();
+    let srv = t.agregar_modelo_en("R", buscar("Dell PowerEdge R650").unwrap(), Some(40), false).unwrap();
+    for _ in 0..2 {
+        t.agregar_modelo_en("R", buscar("Genérico Vertical 24 tomas 16A").unwrap(), None, false).unwrap();
+    }
+    t.conectar("R", (&sw, 1), (&srv, 1)).unwrap();
+    let mut est = rack::EstadoRack::default();
+    let mut dialogo: Option<Dialogo> = None;
+    let mut banco = Banco::new();
+    banco.tam = Vec2::new(1500.0, 1300.0);
+    macro_rules! tocar { ($($que:expr),+) => {{
+        let mut d = |ui: &mut egui::Ui| { rack::panel(ui, &mut est, &mut t, &mut dialogo, &c); };
+        $(banco.tocar($que, &mut d);)+
+    }}}
+
+    tocar!("Enchufar solo", "Energía");
+    let r = t.rack("R").unwrap();
+    assert_eq!(r.energia.len(), 3, "el switch por una fuente y el servidor por las dos");
+    assert!(banco.textos.iter().any(|(s, _)| s.contains("alimentación B")), "el panel muestra las dos alimentaciones");
+    let mut d = |ui: &mut egui::Ui| { rack::panel(ui, &mut est, &mut t, &mut dialogo, &c); };
+    banco.cuadro(vec![Event::Key { key: Key::Z, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND }], &mut d);
+    banco.cuadro(vec![], &mut d);
+    drop(d);
+    assert!(t.rack("R").unwrap().energia.is_empty(), "Ctrl+Z los saca");
+
+    tocar!("Red", "Un plan de ejemplo", "Direcciones de gestión", "Repartir IP");
+    assert!(t.plan.vlans.len() > 3 && t.plan.ips.contains_key(&sw), "plan de VLAN e IP del switch: {:?}", t.plan);
+
+    let antes = t.rack("R").unwrap().equipos.clone();
+    tocar!("Optimizar", "Todo arriba", "Buscar");
+    assert_eq!(t.rack("R").unwrap().equipos, antes, "buscar no mueve nada");
+    tocar!("Aplicar");
+    assert!(t.rack("R").unwrap().equipos[&srv] < 5, "el servidor subió al lado del switch");
+
+    tocar!("Instalar");
+    let casilla = banco.textos.iter().find(|(s, _)| s.starts_with("Nivelar")).expect("el primer paso").1;
+    let izquierda = banco.textos.iter().find(|(s, _)| s.starts_with("0 de ")).expect("la cuenta de pasos").1;
+    let mut d = |ui: &mut egui::Ui| { rack::panel(ui, &mut est, &mut t, &mut dialogo, &c); };
+    let mut x = izquierda.x - 60.0;
+    while !banco.textos.iter().any(|(s, _)| s.starts_with("1 de ")) && x < casilla.x {
+        banco.clic(Pos2::new(x, casilla.y), PointerButton::Primary, &mut d);
+        x += 8.0;
+    }
+    drop(d);
+    assert_eq!(t.rack("R").unwrap().hecho.len(), 1, "el paso quedó marcado");
+
+    est.marcar_equipo(&srv);
+    tocar!("Equipo", "Pasar atrás");
+    assert!(t.rack("R").unwrap().atras.contains(&srv), "el servidor quedó en los parantes de atrás");
+    assert!(dialogo.is_none());
+
+    let otra = Taller::cargar(&c);
+    assert_eq!(otra.rack("R"), t.rack("R"), "el rack quedó guardado");
+    assert_eq!(otra.plan, t.plan, "y el plan");
 }

@@ -7,6 +7,9 @@ pub mod comun;
 pub mod consola;
 pub mod dibujo;
 pub mod rack;
+pub mod rack3d;
+pub mod rack_paneles;
+mod rack_plan;
 pub mod switch;
 
 use crate::analizador::Resultado;
@@ -14,6 +17,7 @@ use crate::base::Base;
 use crate::carpetas::{self, Carpetas};
 use crate::escucha::{self, ahora, Escucha, Lectura};
 use crate::modelo::{self, *};
+use crate::plan_red::{self, Idioma};
 use crate::red::{self, EstadoNpcap, Placa};
 use crate::reglas::Oui;
 use comun::*;
@@ -42,11 +46,27 @@ pub enum Dialogo {
     Reemplazar { id: String, p: i32, clave: String, texto: String },
     Puerto { id: String, p: i32, titulo: String, campos: [String; 4], original: [String; 4], info: String, ocupado: bool },
     DescartarFicha { clave: String, texto: String },
-    NombreRack { renombrar: Option<String>, nombre: String },
+    /// `plantilla`: 0, vacío; si no, el lugar en `catalogo::PLANTILLAS` más uno
+    NombreRack { renombrar: Option<String>, nombre: String, plantilla: usize },
+    /// los cables que propone «Cablear solo…», para confirmar
+    Cablear { rack: String, cables: Vec<Cable> },
     EliminarRack(String),
     Equipo { tipo: String, editar: Option<String>, nombre: String, cobre: u32, sfp: u32 },
+    /// un modelo que no está en el catálogo
+    ModeloPropio { modelo: crate::catalogo::Propio, error: String },
+    /// la configuración hecha para un equipo, en ese idioma
+    Config { rack: String, id: String, idioma: Idioma, texto: String },
+    /// (id, nombre de ahora, el nuevo), para confirmar
+    Renombrar(Vec<(String, String, String)>),
     Sacar { rack: String, id: String },
     Eliminar { rack: String, id: String },
+}
+
+impl Dialogo {
+    pub fn config(taller: &Taller, rack: &str, id: &str, idioma: Idioma) -> Dialogo {
+        let texto = taller.rack(rack).zip(taller.switch(id)).map_or(String::new(), |(r, s)| plan_red::generar(&taller.plan, r, &taller.por_id(), s, idioma));
+        Dialogo::Config { rack: rack.into(), id: id.into(), idioma, texto }
+    }
 }
 
 /// El cuadro de un puerto: ver lo que tiene, corregirlo, liberarlo o cargarlo a mano.
@@ -152,6 +172,7 @@ impl Ventana {
             },
         };
         v.est_switch.elegido = texto("switch").and_then(|n| v.taller.por_nombre(&n).map(|s| s.id.clone()));
+        v.est_rack.tres_d = si("rack_3d");
         v.est_rack.elegido = texto("rack").filter(|n| v.taller.rack(n).is_some());
         v.taller.cargar_grupos();
         v.pestana = match texto("pestana").as_deref() { Some("rack") => Pestana::Rack, Some("juntos") => Pestana::Juntos,
@@ -193,6 +214,7 @@ impl Ventana {
         m.insert("arp_automatico".into(), json!(self.arp_auto));
         m.insert("switch".into(), json!(self.est_switch.elegido.as_ref().and_then(|id| self.taller.switch(id)).map(|s| s.nombre.clone()).unwrap_or_default()));
         m.insert("rack".into(), json!(self.est_rack.elegido.clone().unwrap_or_default()));
+        m.insert("rack_3d".into(), json!(self.est_rack.tres_d));
         let pestana = match self.pestana { Pestana::Switch => "switch", Pestana::Rack => "rack", Pestana::Juntos => "juntos", Pestana::Detalle => "detalle",
                                            Pestana::Consola => "consola" };
         m.insert("pestana".into(), json!(pestana));
@@ -1050,11 +1072,38 @@ impl Ventana {
                         }
                     });
                 }
-                Dialogo::NombreRack { renombrar, nombre } => {
+                Dialogo::Cablear { rack, cables } => {
+                    ui.heading("Cablear solo");
+                    ui.label(format!("Voy a tender {} cables en «{rack}», sin tocar los que ya están ni usar puertos con algo cargado:", cables.len()));
+                    let nombre = |id: &str, p: i32| self.taller.switch(id).map_or(String::new(), |s| format!("{} {}", s.nombre, s.numero(p)));
+                    egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                        for c in cables.iter() {
+                            ui.label(format!("{} ↔ {}", nombre(&c.0, c.1), nombre(&c.2, c.3)));
+                        }
+                    });
+                    ui.weak("Es una propuesta para un rack nuevo: en uno que estás relevando, tendé los cables que ves. Se deshace con Ctrl+Z.");
+                    ui.horizontal(|ui| {
+                        if ui.button("Tenderlos").clicked() {
+                            self.taller.conectar_varios(rack, cables);
+                            cerrar = true;
+                        }
+                        cerrar |= ui.button("Cancelar").clicked();
+                    });
+                }
+                Dialogo::NombreRack { renombrar, nombre, plantilla } => {
                     ui.heading(if renombrar.is_some() { "Nombre nuevo del rack" } else { "Rack nuevo" });
                     ui.label("Nombre del rack (por ejemplo Rack Administración):");
                     let r = ui.text_edit_singleline(nombre);
                     r.request_focus();
+                    if renombrar.is_none() {
+                        ui.add_space(4.0);
+                        ui.label(rubro("Empezar con"));
+                        ui.radio_value(plantilla, 0, "Vacío, de 12 unidades");
+                        for (i, (que, detalle, ..)) in crate::catalogo::PLANTILLAS.iter().enumerate() {
+                            ui.radio_value(plantilla, i + 1, format!("{que}: {detalle}"));
+                        }
+                        ui.add_space(4.0);
+                    }
                     let ok = ui.horizontal(|ui| { let ok = ui.button("Aceptar").clicked(); cerrar = ui.button("Cancelar").clicked(); ok }).inner
                         || r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     if ok {
@@ -1066,7 +1115,10 @@ impl Ventana {
                         } else {
                             match renombrar {
                                 Some(viejo) => self.taller.renombrar_rack(viejo, &n),
-                                None => self.taller.crear_rack(&n),
+                                None => match plantilla.checked_sub(1) {
+                                    Some(i) => self.taller.crear_de_plantilla(&n, &crate::catalogo::PLANTILLAS[i]),
+                                    None => self.taller.crear_rack(&n),
+                                },
                             }
                             if self.taller.rack(&n).is_some() {
                                 self.est_rack.elegido = Some(n);
@@ -1077,7 +1129,7 @@ impl Ventana {
                     }
                 }
                 Dialogo::EliminarRack(nombre) => {
-                    let (equipos, cables) = self.taller.rack(nombre).map(|r| (r.equipos.len(), r.cables.len())).unwrap_or_default();
+                    let (equipos, cables) = self.taller.rack(nombre).map(|r| (r.ids().count(), r.cables.len() + r.energia.len())).unwrap_or_default();
                     ui.label(format!("¿Elimino el rack «{nombre}»?\n\nSe van su armado y sus {cables} cables. Los {equipos} equipos y lo cargado \
                                       en sus puertos quedan en la pestaña «Switch».\n\nEl archivo no se borra: queda como respaldo (.borrado, con \
                                       fecha y hora) en la carpeta racks, con sus cables."));
@@ -1094,9 +1146,77 @@ impl Ventana {
                 Dialogo::Equipo { tipo, editar, nombre, cobre, sfp } => {
                     self.dialogo_equipo(ui, tipo, editar, nombre, cobre, sfp, &mut cerrar);
                 }
+                Dialogo::ModeloPropio { modelo, error } => {
+                    self.dialogo_modelo(ui, modelo, error, &mut cerrar);
+                }
+                Dialogo::Config { rack, id, idioma, texto } => {
+                    ui.set_width(700.0);
+                    let nombre = self.taller.switch(id).map(|s| s.nombre.clone()).unwrap_or_default();
+                    ui.heading(format!("Configuración de {nombre}"));
+                    ui.label("Es un punto de partida: revisala línea por línea y probala primero en un equipo que no esté en uso. No lleva claves ni las políticas de un \
+                              firewall, y Linko no la manda a ningún lado.");
+                    let mut otro = *idioma;
+                    ui.horizontal(|ui| {
+                        ui.label("Escrita para:");
+                        let actual = plan_red::IDIOMAS.iter().find(|i| i.0 == otro).map_or("", |i| i.1);
+                        egui::ComboBox::from_id_salt("idioma").width(190.0).selected_text(actual).show_ui(ui, |ui| {
+                            for (i, nombre) in plan_red::IDIOMAS {
+                                ui.selectable_value(&mut otro, i, nombre);
+                            }
+                        });
+                    });
+                    if otro != *idioma {
+                        if let Dialogo::Config { idioma: i, texto: t, .. } = Dialogo::config(&self.taller, rack, id, otro) {
+                            (*idioma, *texto) = (i, t);
+                        }
+                    }
+                    egui::ScrollArea::both().max_height(420.0).auto_shrink([false, false]).show(ui, |ui| {
+                        // para mirar y copiar: lo que se escriba acá no cambia nada
+                        ui.add(egui::TextEdit::multiline(&mut texto.as_str()).code_editor().desired_width(f32::INFINITY));
+                    });
+                    ui.horizontal(|ui| {
+                        if ui.button("Copiar").clicked() {
+                            ui.ctx().copy_text(texto.clone());
+                        }
+                        if ui.button("Guardar…").clicked() {
+                            let planilla = *idioma == Idioma::Planilla;
+                            let extension = if planilla { "csv" } else { "txt" };
+                            if let Some(ruta) = rfd::FileDialog::new().add_filter(extension, &[extension]).set_directory(&self.c.campo)
+                                .set_file_name(format!("{}.{extension}", archivo(&nombre).trim_end_matches(".json"))).save_file() {
+                                // Excel necesita la marca del principio para leer los acentos
+                                let contenido = if planilla { format!("\u{feff}{texto}") } else { texto.clone() };
+                                if let Err(e) = std::fs::write(&ruta, contenido) {
+                                    self.taller.mensajes.push(format!("No pude guardar la configuración: {e}"));
+                                }
+                            }
+                        }
+                        cerrar |= ui.button("Cerrar").clicked();
+                    });
+                }
+                Dialogo::Renombrar(lista) => {
+                    ui.heading("Nombres nuevos");
+                    ui.label("Los puertos, los cables y todo lo cargado siguen igual: cambia solo el nombre.");
+                    egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                        egui::Grid::new("renombrar").num_columns(3).spacing([12.0, 4.0]).show(ui, |ui| {
+                            for (_, viejo, nuevo) in lista.iter() {
+                                ui.label(viejo.as_str());
+                                ui.weak("→");
+                                ui.label(egui::RichText::new(nuevo.as_str()).font(media(14.0)));
+                                ui.end_row();
+                            }
+                        });
+                    });
+                    ui.horizontal(|ui| {
+                        if ui.button("Renombrar").clicked() {
+                            plan_red::renombrar(&mut self.taller, std::mem::take(lista));
+                            cerrar = true;
+                        }
+                        cerrar |= ui.button("Cancelar").clicked();
+                    });
+                }
                 Dialogo::Sacar { rack, id } => {
                     let sw = self.taller.switch(id).map(|s| s.nombre.clone()).unwrap_or_else(|| format!("el equipo {id}"));
-                    let cables = self.taller.rack(rack).map(|r| r.cables.iter().filter(|c| c.de_equipo(id)).count()).unwrap_or(0);
+                    let cables = self.taller.rack(rack).map(|r| r.cables.iter().filter(|c| c.de_equipo(id)).count() + r.energia.iter().filter(|e| e.de_equipo(id)).count()).unwrap_or(0);
                     ui.label(format!("¿Saco «{sw}» del rack?{}\n\nLo cargado en sus puertos queda guardado: lo podés volver a agregar.",
                                      if cables > 0 { format!(" Se quitan sus {cables} cables.") } else { String::new() }));
                     ui.horizontal(|ui| {
@@ -1138,6 +1258,7 @@ impl Ventana {
                       cerrar: &mut bool) {
         let patchera = tipo == PATCHERA;
         let que = if patchera { "patchera" } else { "switch" };
+        let sin_bocas = editar.is_some() && *cobre + *sfp == 0; // una tapa, una bandeja: solo el nombre
         ui.heading(if editar.is_some() { nombre.clone() } else { format!("Agregar {que}") });
         let sueltos: Vec<String> = self.taller.switches.iter()
             .filter(|s| s.tipo == tipo && self.taller.en_que_rack(&s.id).is_none()).map(|s| s.nombre.clone()).collect();
@@ -1160,9 +1281,12 @@ impl Ventana {
                 }
             });
             ui.end_row();
+            if sin_bocas {
+                return;
+            }
             ui.label(if patchera { "Tomas:" } else { "Puertos:" });
             ui.horizontal(|ui| {
-                ui.add(egui::DragValue::new(cobre).range(1..=if patchera { MAX_TOMAS } else { MAX_COBRE }));
+                ui.add(egui::DragValue::new(cobre).range(if *sfp > 0 && !patchera { 0 } else { 1 }..=if patchera { MAX_TOMAS } else { MAX_COBRE }));
                 if !patchera {
                     ui.label("SFP:");
                     ui.add(egui::DragValue::new(sfp).range(0..=MAX_SFP));
@@ -1241,6 +1365,85 @@ impl Ventana {
         if let Some(e) = error {
             self.taller.mensajes.push(e);
         }
+    }
+
+    /// Cargar un modelo que no está en el catálogo. Queda en la carpeta de datos, para todos los racks.
+    fn dialogo_modelo(&mut self, ui: &mut egui::Ui, m: &mut crate::catalogo::Propio, error: &mut String, cerrar: &mut bool) {
+        ui.heading("Modelo propio");
+        ui.label("Los datos están en la hoja del equipo. Queda guardado en el catálogo, para todos los racks.");
+        let con_bocas = ![ORGANIZADOR, BANDEJA, CIEGA, PDU, UPS_T].contains(&m.tipo.as_str());
+        egui::Grid::new("modelo_propio").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+            for (que, valor) in [("Marca:", &mut m.marca), ("Modelo:", &mut m.nombre)] {
+                ui.label(que);
+                ui.add(egui::TextEdit::singleline(valor).desired_width(260.0));
+                ui.end_row();
+            }
+            ui.label("Tipo:");
+            let actual = crate::catalogo::TIPOS.iter().find(|t| t.0 == m.tipo).map_or("", |t| t.1);
+            egui::ComboBox::from_id_salt("tipo_propio").width(200.0).selected_text(actual).show_ui(ui, |ui| {
+                for (tipo, nombre, _) in crate::catalogo::TIPOS {
+                    ui.selectable_value(&mut m.tipo, tipo.to_string(), nombre);
+                }
+            });
+            ui.end_row();
+            ui.label("Alto:");
+            ui.horizontal(|ui| {
+                let minimo = if m.tipo == PDU { 0 } else { 1 };
+                m.u = m.u.max(minimo);
+                ui.add(egui::DragValue::new(&mut m.u).range(minimo..=crate::catalogo::MAX_ALTO).suffix(" U"));
+                if m.tipo == PDU { ui.weak("0: vertical, al costado"); }
+            });
+            ui.end_row();
+            if con_bocas {
+                ui.label("Bocas:");
+                ui.horizontal(|ui| {
+                    ui.add(egui::DragValue::new(&mut m.cobre).range(0..=if m.tipo == PATCHERA { MAX_TOMAS } else { MAX_COBRE }));
+                    if m.tipo != PATCHERA {
+                        ui.label("SFP:");
+                        ui.add(egui::DragValue::new(&mut m.sfp).range(0..=MAX_SFP));
+                    }
+                });
+                ui.end_row();
+            }
+            ui.label(if m.u == 0 { "Largo:" } else { "Fondo:" });
+            ui.horizontal(|ui| {
+                ui.add(egui::DragValue::new(&mut m.fondo).range(10..=2200).suffix(" mm"));
+                ui.label("Peso:");
+                ui.add(egui::DragValue::new(&mut m.peso).range(0.0..=400.0).speed(0.1).max_decimals(1).suffix(" kg"));
+            });
+            ui.end_row();
+            ui.label("Consumo:");
+            ui.horizontal(|ui| {
+                ui.add(egui::DragValue::new(&mut m.watts).range(0..=30000).suffix(" W"));
+                ui.label(if m.tipo == UPS_T || m.tipo == PDU { "Entrega:" } else { "PoE:" });
+                ui.add(egui::DragValue::new(&mut m.entrega).range(0..=100000).suffix(" W"));
+            });
+            ui.end_row();
+            ui.label("Fuentes:");
+            ui.horizontal(|ui| {
+                ui.add(egui::DragValue::new(&mut m.fuentes).range(0..=8));
+                if m.tipo == UPS_T || m.tipo == PDU {
+                    ui.label("Tomas:");
+                    ui.add(egui::DragValue::new(&mut m.tomas).range(0..=54));
+                }
+            });
+            ui.end_row();
+        });
+        if !error.is_empty() {
+            ui.colored_label(AVISO, error.as_str());
+        }
+        ui.horizontal(|ui| {
+            if ui.button("Guardar").clicked() {
+                let mut listo = m.clone();
+                if !con_bocas { (listo.cobre, listo.sfp) = (0, 0); }
+                if listo.tipo == PATCHERA { listo.sfp = 0; }
+                match crate::catalogo::agregar_propio(&self.c.campo, listo) {
+                    Ok(_) => *cerrar = true,
+                    Err(e) => *error = e,
+                }
+            }
+            *cerrar |= ui.button("Cancelar").clicked();
+        });
     }
 
     fn dialogo_siguiente(&mut self, d: Dialogo) {
@@ -1346,7 +1549,13 @@ Switch
 Creá el switch con «Nuevo…» y poné cuántos puertos y cuántos SFP tiene. Cada equipo identificado aparece arriba como una ficha con el color de su grupo: clic en un puerto y queda guardado ahí. Si sacás el cable sin elegir puerto, la ficha queda en «Sin asignar» (con la rueda del mouse se corren). Clic en un puerto sin ficha marcada (o clic derecho): corregirlo, liberarlo o cargarlo a mano. «Exportar a Excel» arma el frente con los mismos colores.
 
 Rack
-Creá el rack con «Nuevo…» y sumale equipos con «+ Switch» y «+ Patchera». Arrastrá un equipo para cambiarlo de unidad. Clic en un puerto y después en el de la otra punta: queda tendido el cable (entre dos switches es un uplink y los dos puertos quedan cargados en rojo). Clic en un cable y Supr: lo quita. Doble clic en un equipo: lo abre en «Switch». Clic derecho: nombre y puertos, sacarlo del rack o eliminarlo. «Exportar a Excel»: el rack unidad por unidad, la lista de cables y la de puertos.
+Creá el rack con «Nuevo…» (vacío o de una plantilla) y sumale equipos del «Catálogo», o genéricos con «+ Switch» y «+ Patchera». Clic en una unidad vacía: el próximo equipo va ahí. En «3D», arrastrar gira el rack, el botón derecho lo corre y la rueda acerca; «Sala» muestra todos los racks. En «2D», arrastrá un equipo para cambiarlo de unidad (en las dos, con ↑ y ↓). Clic en un puerto y después en el de la otra punta: queda tendido el cable (entre dos switches es un uplink y los dos puertos quedan cargados en rojo). Clic en un cable y Supr: lo quita. Doble clic en un equipo: lo abre en «Switch». Clic derecho: nombre y puertos, sacarlo del rack o eliminarlo. «Ficha»: el equipo marcado, los controles (UPS, fondo, peso, uplinks), el largo de cada cable y los materiales; las medidas del catálogo son aproximadas. «Cablear solo…» propone los cables que faltan. Ctrl+Z deshace. «Exportar a Excel»: el rack unidad por unidad, los cables, los puertos, los largos, los materiales y los controles. «Informe PDF»: lo mismo para imprimir, con el rack dibujado y los pasos.
+
+Diseñar el rack (las solapas de «Ficha»)
+• Montar: «Adelante» o «Atrás», arriba del catálogo. Las PDU verticales van solas al costado. «Modelo propio…» suma uno que falte.
+• Energía: «Enchufar solo» reparte las fuentes entre las PDU y las UPS; los de dos fuentes, en dos alimentaciones. Muestra la carga de cada una, sola y repartida, y el calor.
+• Red: las VLAN, las IP de gestión, los nombres y una configuración para cada equipo. Es un punto de partida: revisala antes de cargarla. No lleva claves y no se manda a ningún lado.
+• Materiales: el precio lo ponés vos. Optimizar: busca un orden con menos cable; no mueve nada hasta «Aplicar». Instalar: el armado paso a paso, para ir tildando.
 
 Qué significa
 • «Del otro lado hay un switch»: es un uplink. El programa no transmite nada.
