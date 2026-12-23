@@ -3,7 +3,6 @@
 
 use crate::modelo::*;
 use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, FormatPattern, Workbook, Worksheet, XlsxError};
-use std::collections::HashMap;
 use std::path::Path;
 
 pub const COLUMNAS_LISTA: [&str; 9] = ["Puerto", "Grupo", "Nombre", "IP", "Marca", "Modelo", "MAC", "Nota", "Fecha"];
@@ -173,11 +172,12 @@ pub fn exportar_switch(sw: &Switch, ruta: &Path) -> Result<(), XlsxError> {
     libro.save(ruta)
 }
 
-/// Excel del rack: «Rack» (cada unidad con el frente de su equipo, como en pantalla), «Cables» y «Puertos».
-pub fn exportar_rack(rack: &Rack, por_id: &HashMap<String, &Switch>, ruta: &Path) -> Result<(), XlsxError> {
+/// Excel del rack: «Rack» (cada unidad con el frente de su equipo, como en pantalla), «Cables» y «Puertos»; después los
+/// largos, los materiales, los controles y, si hay algo cargado, lo de atrás, la corriente, la red y los costos.
+pub fn exportar_rack(taller: &Taller, rack: &Rack, ruta: &Path) -> Result<(), XlsxError> {
+    let por_id = &taller.por_id();
     let mut libro = Workbook::new();
     let hoja = libro.add_worksheet().set_name("Rack")?;
-    let en_unidad: HashMap<u32, &str> = rack.equipos.iter().map(|(id, u)| (*u, id.as_str())).collect();
     titulo(hoja, &rack.nombre, &format!("{} unidades · {} equipos · {} cables · {}", rack.unidades, rack.equipos.len(),
                                         rack.cables.len(), crate::red::hora_local("%d/%m/%Y")))?;
     hoja.set_column_width(0, 5)?;
@@ -185,28 +185,34 @@ pub fn exportar_rack(rack: &Rack, por_id: &HashMap<String, &Switch>, ruta: &Path
     let nombre_f = Format::new().set_bold().set_align(FormatAlign::VerticalCenter).set_text_wrap();
     let mut fila = 4u32;
     for u in 1..=rack.unidades {
-        let Some(id) = en_unidad.get(&u) else {
+        let Some(id) = rack.en_cara(u, false) else {
             celda_puerto(hoja, fila, 1, &u.to_string(), None)?;
             fila += 1;
             continue;
         };
-        let Some(sw) = por_id.get(*id) else {
-            celda_puerto(hoja, fila, 1, &u.to_string(), None)?;
+        if rack.equipos[id] != u {
+            continue; // las demás unidades de un equipo de varias: ya salió
+        }
+        let alto = rack.alto(id);
+        let numero = if alto > 1 { format!("{u} a {}", u + alto - 1) } else { u.to_string() };
+        let Some(sw) = por_id.get(id) else {
+            celda_puerto(hoja, fila, 1, &numero, None)?;
             texto(hoja, fila, 2, &format!("(equipo que no se pudo leer: {id})"), Some(&nombre_f))?;
             fila += 1;
             continue;
         };
-        let que = if sw.es_patchera() { format!("Patchera · {} tomas", sw.cobre) }
+        let que = if !sw.modelo.is_empty() { sw.modelo.clone() }
+                  else if sw.es_patchera() { format!("Patchera · {} tomas", sw.cobre) }
                   else { format!("{} puertos{}", sw.cobre, if sw.sfp > 0 { format!(" + {} SFP", sw.sfp) } else { String::new() }) };
         let filas = sw.filas();
         for n in 0..filas {
             hoja.set_row_height(fila - 1 + n, 46)?;
         }
         if filas > 1 {
-            hoja.merge_range(fila - 1, 0, fila - 1 + filas - 1, 0, &u.to_string(), &base_puerto().set_font_color(Color::RGB(0x808080)))?;
+            hoja.merge_range(fila - 1, 0, fila - 1 + filas - 1, 0, &numero, &base_puerto().set_font_color(Color::RGB(0x808080)))?;
             hoja.merge_range(fila - 1, 1, fila - 1 + filas - 1, 1, &format!("{}\n{que}", sw.nombre), &nombre_f)?;
         } else {
-            celda_puerto(hoja, fila, 1, &u.to_string(), None)?;
+            celda_puerto(hoja, fila, 1, &numero, None)?;
             texto(hoja, fila, 2, &format!("{}\n{que}", sw.nombre), Some(&nombre_f))?;
         }
         for p in sw.ids() {
@@ -254,5 +260,70 @@ pub fn exportar_rack(rack: &Rack, por_id: &HashMap<String, &Switch>, ruta: &Path
     let hoja = libro.add_worksheet().set_name("Puertos")?;
     lista(hoja, &encabezado, &puertos, &[22.0, 8.0, 8.0, 28.0, 30.0, 16.0, 22.0, 22.0, 19.0, 34.0, 17.0, 26.0], Some(3))?;
     apaisar(hoja);
+
+    let t = |x: String| Celda::T(x);
+    let largos: Vec<Vec<Celda>> = crate::plano::cables(rack, por_id).into_iter().map(|c| {
+        let [a, b] = c.puntas;
+        vec![t(c.etiqueta), t(a), t(b), t(if c.fibra { "Fibra o DAC".into() } else { "Patch cord".into() }), Celda::N((c.mm / 10.0).round() as f64 / 100.0),
+             t(c.pedir.map_or(if c.mm > 0.0 { "a medida".into() } else { "sin medir".into() }, crate::plano::metros))]
+    }).collect();
+    let hoja = libro.add_worksheet().set_name("Largos")?;
+    lista(hoja, &["Etiqueta", "Desde", "Hasta", "Tipo", "Recorre (m)", "Pedir de"], &largos, &[10.0, 26.0, 26.0, 14.0, 12.0, 12.0], None)?;
+    apaisar(hoja);
+    let materiales: Vec<Vec<Celda>> = crate::plano::materiales(rack, por_id).into_iter()
+        .map(|(rubro, que, n)| vec![t(rubro), t(que), Celda::N(n as f64)]).collect();
+    let hoja = libro.add_worksheet().set_name("Materiales")?;
+    lista(hoja, &["Rubro", "Qué", "Cantidad"], &materiales, &[24.0, 48.0, 10.0], None)?;
+    apaisar(hoja);
+    let controles: Vec<Vec<Celda>> = crate::plano::controles(rack, por_id).into_iter().map(|(nivel, texto, _)| {
+        vec![t(match nivel { crate::plano::Nivel::Error => "Corregir", crate::plano::Nivel::Aviso => "Revisar", _ => "Dato" }.into()), t(texto)]
+    }).collect();
+    let hoja = libro.add_worksheet().set_name("Controles")?;
+    lista(hoja, &["", "Medidas aproximadas, del catálogo"], &controles, &[12.0, 100.0], None)?;
+    apaisar(hoja);
+    // lo que no todos los racks tienen: la hoja sale solo si hay algo
+    let mut hoja_mas = |nombre: &str, columnas: &[&str], filas: Vec<Vec<Celda>>, anchos: &[f64]| -> Result<(), XlsxError> {
+        if filas.is_empty() {
+            return Ok(());
+        }
+        let hoja = libro.add_worksheet().set_name(nombre)?;
+        lista(hoja, columnas, &filas, anchos, None)?;
+        apaisar(hoja);
+        Ok(())
+    };
+    let nombre = |id: &str| por_id.get(id).map_or("(no se pudo leer)".to_string(), |s| s.nombre.clone());
+    let modelo = |id: &str| por_id.get(id).map_or(String::new(), |s| s.modelo.clone());
+    let mut atras: Vec<(u32, &String)> = rack.atras.iter().filter_map(|id| rack.equipos.get(id).map(|u| (*u, id))).collect();
+    atras.sort();
+    let filas = atras.into_iter().map(|(u, id)| vec![t(u.to_string()), t(nombre(id)), t(modelo(id))])
+        .chain(rack.verticales.iter().map(|(id, l)| vec![t(if *l < 0 { "costado izquierdo" } else { "costado derecho" }.into()), t(nombre(id)), t(modelo(id))])).collect();
+    hoja_mas("Atrás", &["Unidad", "Equipo", "Modelo"], filas, &[18.0, 26.0, 40.0])?;
+    let letras = crate::energia::alimentaciones(rack, por_id);
+    let filas = rack.energia.iter().zip(crate::plano::cables_corriente(rack, por_id)).map(|(e, c)| {
+        let largo = if c.propio { "el suyo".into() } else { c.pedir.map_or("a medida".into(), crate::plano::metros) };
+        let [a, b] = c.puntas;
+        vec![t(c.etiqueta), t(a), t(b), t(crate::energia::letra(&letras, rack, &e.2).to_string()), t(largo)]
+    }).collect();
+    hoja_mas("Corriente", &["Etiqueta", "Equipo", "Toma", "Alimentación", "Pedir de"], filas, &[10.0, 30.0, 30.0, 14.0, 12.0])?;
+    let filas = taller.plan.vlans.iter().map(|v| {
+        let uso = crate::plan_red::USOS.iter().find(|u| u.0 == v.uso).map_or("", |u| u.1);
+        vec![Celda::N(v.id as f64), t(v.nombre.clone()), t(uso.into()), t(v.red.clone()), t(v.puerta().map_or(String::new(), |g| g.to_string()))]
+    }).collect();
+    hoja_mas("VLANs", &["VLAN", "Nombre", "Uso", "Red", "Puerta de enlace"], filas, &[8.0, 24.0, 14.0, 20.0, 18.0])?;
+    let filas = crate::plan_red::equipos_con_ip(taller).into_iter().filter(|s| rack.tiene(&s.id))
+        .filter_map(|s| Some(vec![t(s.nombre.clone()), t(s.modelo.clone()), t(taller.plan.ips.get(&s.id)?.clone())])).collect();
+    hoja_mas("IP", &["Equipo", "Modelo", "IP de gestión"], filas, &[26.0, 40.0, 18.0])?;
+    let materiales = crate::plano::materiales(rack, por_id);
+    let (total, _) = taller.precios.total(&materiales);
+    if total > 0.0 {
+        let mut filas: Vec<Vec<Celda>> = materiales.into_iter().map(|(_, que, n)| {
+            let precio = taller.precios.cada_uno.get(&que).copied().filter(|p| *p > 0.0);
+            let monto = |x: Option<f64>| x.map_or(t("sin precio".into()), Celda::N);
+            vec![t(que), Celda::N(n as f64), monto(precio), monto(precio.map(|p| p * n as f64))]
+        }).collect();
+        filas.push(vec![t("Total de lo que tiene precio".into()), t(String::new()), t(String::new()), Celda::N(total)]);
+        let (cada, suma) = (format!("Cada uno ({})", taller.precios.moneda), format!("Total ({})", taller.precios.moneda));
+        hoja_mas("Costos", &["Qué", "Cantidad", &cada, &suma], filas, &[48.0, 10.0, 18.0, 18.0])?;
+    }
     libro.save(ruta)
 }

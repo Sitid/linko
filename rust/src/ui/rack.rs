@@ -638,7 +638,7 @@ fn exportar(taller: &Taller, rack: &str, dialogo: &mut Option<Dialogo>, carpeta:
     let Some(r) = taller.rack(rack) else { return };
     let Some(ruta) = rfd::FileDialog::new().add_filter("Excel", &["xlsx"]).set_directory(carpeta)
         .set_file_name(format!("Rack {}.xlsx", archivo(rack).trim_end_matches(".json"))).save_file() else { return };
-    match crate::excel::exportar_rack(r, &taller.por_id(), &ruta) {
+    match crate::excel::exportar_rack(taller, r, &ruta) {
         Ok(()) => abrir(&ruta.display().to_string()),
         Err(e) => *dialogo = Some(Dialogo::Mensaje { titulo: "No pude guardar el Excel".into(),
                                                      texto: format!("{e}\n\nSi lo tenés abierto en Excel, cerralo y exportá de nuevo.") }),

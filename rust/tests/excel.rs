@@ -37,7 +37,7 @@ fn excel_igual_que_python() {
     assert!(t.error_guardado().is_none());
     excel::exportar_switch(t.switch(&a).unwrap(), &carpeta.join("rust_switch.xlsx")).unwrap();
     excel::exportar_switch(t.switch(&p).unwrap(), &carpeta.join("rust_patchera.xlsx")).unwrap();
-    excel::exportar_rack(t.rack("Rack Prueba").unwrap(), &t.por_id(), &carpeta.join("rust_rack.xlsx")).unwrap();
+    excel::exportar_rack(&t, t.rack("Rack Prueba").unwrap(), &carpeta.join("rust_rack.xlsx")).unwrap();
 
     // la versión Python de referencia (../Viejo) no viaja con el repositorio: sin ella no hay contra qué comparar
     if !PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("Viejo").join("vista_switch.py").exists() {
@@ -55,4 +55,44 @@ fn excel_igual_que_python() {
     let texto = String::from_utf8_lossy(&salida.stdout).into_owned() + &String::from_utf8_lossy(&salida.stderr);
     assert!(salida.status.success(), "los Excel difieren:\n{texto}");
     assert!(texto.contains("iguales"), "{texto}");
+}
+
+/// Los racks de las plantillas (equipos de varias unidades, sin bocas, con bocas atrás) se guardan, se vuelven a leer
+/// iguales y salen al Excel. La comparación con Python no los cubre: esa versión no los conoce.
+#[test]
+fn las_plantillas_se_guardan_y_se_exportan() {
+    let carpeta = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("plantillas");
+    let _ = std::fs::remove_dir_all(&carpeta);
+    std::fs::create_dir_all(&carpeta).unwrap();
+    let mut t = Taller::cargar(&carpeta);
+    for (nombre, plantilla) in ["A", "B", "C"].iter().zip(&identificar_equipo::catalogo::PLANTILLAS) {
+        t.crear_de_plantilla(nombre, plantilla);
+        let r = t.rack(nombre).unwrap();
+        assert_eq!(r.ids().count(), plantilla.3.len());
+        assert!(!r.cables.is_empty() && !r.energia.is_empty());
+        for carga in identificar_equipo::energia::cargas(r, &t.por_id()) {
+            assert!(carga.porciento() <= 100, "{nombre}: {} nace sobrecargada ({} %)", carga.nombre, carga.porciento());
+        }
+        let salida = carpeta.join(format!("{nombre}.xlsx"));
+        excel::exportar_rack(&t, r, &salida).unwrap();
+        assert!(salida.metadata().unwrap().len() > 5000);
+    }
+    // las hojas de más, solo con datos y siempre al final (las PDU verticales ya son «Atrás»)
+    let hojas = |t: &Taller| {
+        let ruta = carpeta.join("hojas.xlsx");
+        excel::exportar_rack(t, t.rack("C").unwrap(), &ruta).unwrap();
+        let libro: calamine::Xlsx<_> = calamine::open_workbook(&ruta).unwrap();
+        calamine::Reader::sheet_names(&libro)
+    };
+    let comunes = ["Rack", "Cables", "Puertos", "Largos", "Materiales", "Controles"];
+    assert_eq!(hojas(&t), [&comunes[..], &["Atrás", "Corriente"]].concat());
+    let modelo = identificar_equipo::catalogo::buscar("Dell PowerEdge R650").unwrap();
+    let atras = t.agregar_modelo_en("C", modelo, None, true).unwrap();
+    t.plan.vlans = identificar_equipo::plan_red::PlanRed::de_ejemplo();
+    t.plan.ips.insert(atras, "10.0.10.9".into());
+    t.precios.cada_uno.insert(modelo.clave(), 100.0);
+    assert_eq!(hojas(&t), [&comunes[..], &["Atrás", "Corriente", "VLANs", "IP", "Costos"]].concat());
+    assert!(t.error_guardado().is_none());
+    let otra = Taller::cargar(&carpeta);
+    assert_eq!(otra.racks, t.racks);
 }

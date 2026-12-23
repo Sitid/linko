@@ -35,7 +35,7 @@ def estilo(c):
 def comparar(rust, python, nombre):
     diferencias = []
     lr, lp = load_workbook(rust), load_workbook(python)
-    if lr.sheetnames != lp.sheetnames:
+    if lr.sheetnames[:len(lp.sheetnames)] != lp.sheetnames:  # las hojas que sumó Rust van al final
         return [f"{nombre}: hojas {lr.sheetnames} vs {lp.sheetnames}"]
     for hoja in lp.sheetnames:
         hr, hp = lr[hoja], lp[hoja]
