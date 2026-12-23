@@ -22,4 +22,4 @@ pub mod red;
 pub mod reglas;
 pub mod ui;
 
-pub const VERSION: &str = "2.0";
+pub const VERSION: &str = "2.1";
