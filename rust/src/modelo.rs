@@ -530,6 +530,11 @@ impl Rack {
         [-1, 1].into_iter().find(|l| !self.verticales.values().any(|x| x == l))
     }
 
+    /// Cambió de lugar: en «Instalar», su paso vuelve a quedar sin hacer.
+    fn por_montar(&mut self, id: &str) {
+        self.hecho.remove(&format!("equipo:{id}"));
+    }
+
     pub fn enchufe_de(&self, equipo: &str, fuente: u32) -> Option<&Enchufe> {
         self.energia.iter().find(|e| e.0 == equipo && e.1 == fuente)
     }
@@ -619,7 +624,6 @@ pub struct Taller {
     pub plan: crate::plan_red::PlanRed,
     /// archivos dañados al abrir: no se los pisa
     danados: Vec<&'static str>,
-    ruta_bandeja: PathBuf,
     pub switches: Vec<Switch>,
     pub racks: Vec<Rack>,
     /// archivos que no se pudieron leer (no se tocan; se avisan)
@@ -676,6 +680,8 @@ impl Precios {
 
 const PRECIOS: &str = "precios.json";
 const PLAN: &str = "plan_red.json";
+const SIN_ASIGNAR: &str = "sin_asignar.json";
+const COLORES: &str = "colores.json";
 
 /// Lo guardado en ese archivo; si no está, lo de fábrica; si no se puede leer, también, y el error.
 fn leer_o_comun<T: Default + for<'a> Deserialize<'a>>(ruta: &Path) -> (T, Option<String>) {
@@ -710,6 +716,9 @@ impl Taller {
         anotar(PRECIOS, e);
         let (plan, e) = leer_o_comun(&campo.join(PLAN));
         anotar(PLAN, e);
+        let (bandeja, e) = leer_o_comun(&campo.join(SIN_ASIGNAR));
+        anotar(SIN_ASIGNAR, e);
+        anotar(COLORES, leer_o_comun::<Vec<GrupoJson>>(&campo.join(COLORES)).1); // los pone `cargar_grupos`
         let mut racks = Vec::new();
         for ruta in jsons(&carpeta_racks) {
             match Rack::cargar(&ruta) {
@@ -719,9 +728,7 @@ impl Taller {
         }
         switches.sort_by_key(|s| s.nombre.to_lowercase());
         racks.sort_by_key(|r| r.nombre.to_lowercase());
-        let ruta_bandeja = campo.join("sin_asignar.json");
-        let bandeja = std::fs::read(&ruta_bandeja).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
-        Taller { carpeta_switches, carpeta_racks, campo: campo.into(), precios, plan, danados, ruta_bandeja, switches, racks, ilegibles, bandeja, vivas: vec![],
+        Taller { carpeta_switches, carpeta_racks, campo: campo.into(), precios, plan, danados, switches, racks, ilegibles, bandeja, vivas: vec![],
                  en_curso: HashSet::new(), asignadas: HashMap::new(), elegida: None, errores: BTreeMap::new(),
                  avisar_error: false, mensajes: vec![], foco: None, ir_a: None }
     }
@@ -759,12 +766,16 @@ impl Taller {
         self.registrar(format!("el rack «{nombre}»"), r);
     }
 
+    /// La ruta de ese archivo, si se puede escribir: uno que estaba dañado al abrir no se pisa.
+    fn suelto(&self, archivo: &'static str) -> std::io::Result<PathBuf> {
+        if self.danados.contains(&archivo) {
+            return Err(std::io::Error::other(format!("{archivo} está dañado y no lo piso: corregilo o cambiale el nombre, y volvé a abrir el programa")));
+        }
+        Ok(self.campo.join(archivo))
+    }
+
     fn guardar_suelto(&mut self, archivo: &'static str, que: &str, r: impl FnOnce(&Path, &Taller) -> std::io::Result<()>) {
-        let r = if self.danados.contains(&archivo) {
-            Err(std::io::Error::other(format!("{archivo} está dañado y no lo piso: corregilo o cambiale el nombre, y volvé a abrir el programa")))
-        } else {
-            r(&self.campo.join(archivo), self)
-        };
+        let r = self.suelto(archivo).and_then(|ruta| r(&ruta, self));
         self.registrar(que.into(), r);
     }
 
@@ -785,19 +796,15 @@ impl Taller {
         self.guardar_switch(id);
     }
 
-    fn archivo_colores(&self) -> PathBuf {
-        self.carpeta_switches.with_file_name("colores.json")
-    }
-
     /// Carga colores.json (si no está, quedan los colores de fábrica).
     pub fn cargar_grupos(&self) {
-        poner_grupos(leer_grupos(&std::fs::read_to_string(self.archivo_colores()).unwrap_or_default()));
+        poner_grupos(leer_grupos(&std::fs::read_to_string(self.campo.join(COLORES)).unwrap_or_default()));
     }
 
     /// Deja la paleta nueva. Los grupos renombrados (viejo, nuevo) se cambian también en los puertos y en «Sin asignar».
     pub fn guardar_grupos(&mut self, v: Vec<(String, u32)>, renombrados: &[(String, String)]) {
         let json: Vec<GrupoJson> = v.iter().map(|(g, c)| GrupoJson { grupo: g.clone(), color: format!("#{c:06X}") }).collect();
-        if let Err(e) = escribir_json(&self.archivo_colores(), &json) {
+        if let Err(e) = self.suelto(COLORES).and_then(|ruta| escribir_json(&ruta, &json)) {
             self.mensajes.push(format!("No se pudieron guardar los colores: {e}"));
             return;
         }
@@ -829,8 +836,7 @@ impl Taller {
     }
 
     pub fn guardar_bandeja(&mut self) {
-        let r = escribir_json(&self.ruta_bandeja, &self.bandeja);
-        self.registrar("«Sin asignar»".into(), r);
+        self.guardar_suelto(SIN_ASIGNAR, "«Sin asignar»", |ruta, t| escribir_json(ruta, &t.bandeja));
     }
 
     // ---------- búsquedas ----------
@@ -863,12 +869,14 @@ impl Taller {
         self.racks.iter().find(|r| r.tiene(id)).map(|r| r.nombre.as_str())
     }
 
-    /// Que no haya otro equipo (o rack, según `racks`) con un nombre que da el mismo archivo.
+    /// Que no haya otro equipo (o rack, según `racks`) con un nombre que da el mismo archivo, ni un archivo con ese nombre
+    /// que no se pudo leer: guardar encima lo borraría.
     pub fn nombre_libre(&self, nombre: &str, racks: bool) -> bool {
         let a = archivo(nombre).to_lowercase();
         let usados: Vec<String> = if racks { self.racks.iter().map(|r| archivo(&r.nombre).to_lowercase()).collect() }
                                   else { self.switches.iter().map(|s| archivo(&s.nombre).to_lowercase()).collect() };
-        !nombre.trim().is_empty() && a != ".json" && !usados.contains(&a)
+        let carpeta = if racks { &self.carpeta_racks } else { &self.carpeta_switches };
+        !nombre.trim().is_empty() && a != ".json" && !usados.contains(&a) && !carpeta.join(&a).exists()
     }
 
     // ---------- fichas ----------
@@ -1032,6 +1040,7 @@ impl Taller {
                 if viejo != carpeta.join(archivo(&sw.nombre)) {
                     let _ = std::fs::remove_file(viejo);
                 }
+                self.errores.remove(&format!("el switch «{anterior}»"));
             }
             Err(e) => {
                 sw.nombre = anterior.clone(); // el archivo viejo sigue: el nombre también
@@ -1062,17 +1071,22 @@ impl Taller {
         true
     }
 
-    /// Lo saca del programa: lo saca de los racks (con sus cables) y deja su archivo como respaldo con fecha.
+    /// Lo saca del programa: deja su archivo como respaldo con fecha y, si eso salió bien, lo saca de los racks (con sus
+    /// cables) y del plan de red.
     pub fn eliminar_switch(&mut self, id: &str) -> std::io::Result<PathBuf> {
         let sw = self.switch(id).ok_or_else(|| std::io::Error::other("no existe"))?;
-        let ruta = self.carpeta_switches.join(archivo(&sw.nombre));
+        let (nombre, ruta) = (sw.nombre.clone(), self.carpeta_switches.join(archivo(&sw.nombre)));
         let respaldo = respaldar(&ruta)?;
-        let racks: Vec<String> = self.racks.iter().filter(|r| r.equipos.contains_key(id)).map(|r| r.nombre.clone()).collect();
+        self.errores.remove(&format!("el switch «{nombre}»"));
+        let racks: Vec<String> = self.racks.iter().filter(|r| r.tiene(id)).map(|r| r.nombre.clone()).collect();
         for r in racks {
             self.sacar(&r, id);
         }
         self.switches.retain(|s| s.id != id);
         self.asignadas.retain(|_, s| s != id);
+        if self.plan.ips.remove(id).is_some() | self.plan.puertos.remove(id).is_some() {
+            self.guardar_plan();
+        }
         Ok(respaldo)
     }
 
@@ -1110,6 +1124,7 @@ impl Taller {
                 if archivo(viejo) != archivo(nuevo.trim()) {
                     let _ = std::fs::remove_file(carpeta.join(archivo(viejo)));
                 }
+                self.errores.remove(&format!("el rack «{viejo}»"));
             }
             Err(e) => {
                 rack.nombre = viejo.into(); // el archivo viejo sigue: el nombre también
@@ -1124,6 +1139,7 @@ impl Taller {
     pub fn eliminar_rack(&mut self, nombre: &str) -> std::io::Result<PathBuf> {
         let ruta = self.carpeta_racks.join(archivo(nombre));
         let respaldo = respaldar(&ruta)?;
+        self.errores.remove(&format!("el rack «{nombre}»"));
         if let Some(i) = self.racks.iter().position(|r| r.nombre == nombre) {
             let rack = self.racks.remove(i);
             for c in &rack.cables {
@@ -1183,6 +1199,38 @@ impl Taller {
         true
     }
 
+    /// Lo de «+ Switch» y «+ Patchera»: pone en el rack el que ya existe con ese nombre (y le deja esas bocas), o uno nuevo.
+    /// Si algo no se puede no cambia nada, y dice por qué.
+    pub fn agregar_o_crear(&mut self, rack: &str, nombre: &str, tipo: &str, cobre: u32, sfp: u32) -> Result<String, String> {
+        let existe = self.por_nombre(nombre);
+        let alto = existe.map_or(1, |s| s.alto());
+        if let Some(s) = existe {
+            if s.tipo != tipo || self.en_que_rack(&s.id).is_some() {
+                return Err(format!("«{nombre}» ya está en un rack, o es de otro tipo."));
+            }
+            if !s.sobran(cobre, sfp).is_empty() {
+                return Err(format!("«{nombre}» tiene equipos cargados en puertos que quedarían afuera: agregalo con los que tiene y achicalo después."));
+            }
+        } else if !self.nombre_libre(nombre, false) {
+            return Err(format!("El nombre «{nombre}» no sirve para un archivo, se parece a otro, o ya hay un archivo que se llama así."));
+        }
+        if self.rack(rack).and_then(|r| r.libre(alto, false)).is_none() {
+            return Err(if alto > 1 { format!("«{nombre}» ocupa {alto} unidades y no hay {alto} libres seguidas adelante: agrandá el rack con «Unidades» o hacé lugar.") }
+                       else { "El rack está lleno: agrandalo con «Unidades».".into() });
+        }
+        let id = match existe.map(|s| (s.id.clone(), (s.cobre, s.sfp))) {
+            Some((id, bocas)) => {
+                if bocas != (cobre, sfp) {
+                    self.redimensionar(&id, cobre, sfp);
+                }
+                id
+            }
+            None => self.crear_switch(nombre, cobre, sfp, tipo),
+        };
+        self.agregar(rack, &id);
+        Ok(id)
+    }
+
     /// Crea un equipo del catálogo, con un nombre según su tipo («SW-01»), y lo pone adelante. None: no hay lugar.
     pub fn agregar_modelo(&mut self, rack: &str, m: &crate::catalogo::Modelo, unidad: Option<u32>) -> Option<String> {
         self.agregar_modelo_en(rack, m, unidad, false)
@@ -1217,6 +1265,7 @@ impl Taller {
             r.equipos.insert(id.into(), u);
             if atras { r.atras.insert(id.into()); } else { r.atras.remove(id); }
         }
+        r.por_montar(id);
         self.guardar_rack(rack);
         true
     }
@@ -1231,6 +1280,9 @@ impl Taller {
                 return false;
             }
             nuevo.equipos.insert(id.clone(), *u);
+            if r.equipos[id] != *u {
+                nuevo.por_montar(id);
+            }
         }
         *r = nuevo;
         self.guardar_rack(rack);
@@ -1320,6 +1372,10 @@ impl Taller {
                 return None;
             };
             r.equipos.insert(o.clone(), u);
+            r.por_montar(o);
+        }
+        if unidad != antes {
+            r.por_montar(id);
         }
         self.guardar_rack(rack);
         otro
@@ -1338,6 +1394,7 @@ impl Taller {
             r.atras.remove(id);
             r.verticales.remove(id);
             r.energia.retain(|e| !e.de_equipo(id));
+            r.por_montar(id);
         }
         self.guardar_rack(rack);
     }
@@ -1547,6 +1604,129 @@ mod pruebas {
         let r = Rack::cargar(&c.join("racks").join("R.json")).unwrap();
         assert_eq!((r.equipos.len(), r.cables.len()), (2, 1), "el rack conserva el equipo y el cable");
         assert!(t.por_nombre("HP2").unwrap().puertos[&47].enlace, "y HP2 su uplink");
+    }
+
+    #[test]
+    fn lo_danado_no_se_pisa() {
+        let c = carpeta("danado");
+        let roto = "[{\"clave\": \"1\", \"grupo\": \"Balanzas\", \"color\": \"#112233\"}, {";
+        for x in ["switches/SW-01.json", "racks/Central.json", "sin_asignar.json", "colores.json"] {
+            std::fs::create_dir_all(c.join(x).parent().unwrap()).unwrap();
+            std::fs::write(c.join(x), roto).unwrap();
+        }
+        let mut t = Taller::cargar(&c);
+        assert_eq!(t.ilegibles.len(), 4, "se avisan los cuatro: {:?}", t.ilegibles);
+        assert!(!t.nombre_libre("sw-01", false) && !t.nombre_libre("Central", true) && t.nombre_libre("SW-01", true));
+        t.crear_rack("R");
+        let m = crate::catalogo::buscar("Aruba CX 6200F 24G PoE4").unwrap();
+        let a = t.agregar_modelo("R", m, None).unwrap();
+        assert_eq!(t.switch(&a).unwrap().nombre, "SW-02", "el nombre automático saltea el dañado");
+        t.renombrar_switch(&a, "Otro");
+        let lista = crate::plan_red::renombres(&t, "R");
+        assert_eq!(lista[0].2, "SW-02", "y el del patrón también");
+        crate::plan_red::renombrar(&mut t, vec![(a.clone(), "Otro".into(), "SW-01".into())]);
+        assert_eq!((t.switch(&a).unwrap().nombre.as_str(), t.mensajes.len()), ("Otro", 1), "si igual se lo piden, avisa y no toca nada");
+        t.terminada(lectura("L1", "AP14", ""));
+        assert!(t.error_guardado().unwrap().contains("sin_asignar.json está dañado"));
+        t.mensajes.clear();
+        t.guardar_grupos(vec![], &[]);
+        assert_eq!(t.mensajes.len(), 1);
+        for x in ["switches/SW-01.json", "racks/Central.json", "sin_asignar.json", "colores.json"] {
+            assert_eq!(std::fs::read_to_string(c.join(x)).unwrap(), roto, "{x} quedó como estaba");
+        }
+    }
+
+    #[test]
+    fn eliminar_es_todo_o_nada_y_limpia_el_plan() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let c = carpeta("eliminar");
+        let mut t = Taller::cargar(&c);
+        let (a, b) = (t.crear_switch("A", 24, 4, SWITCH_T), t.crear_switch("B", 24, 4, SWITCH_T));
+        t.crear_rack("R");
+        t.agregar("R", &a);
+        t.agregar("R", &b);
+        t.conectar("R", (&a, 1), (&b, 1)).unwrap();
+        t.plan.ips.insert(a.clone(), "10.0.10.10".into());
+        t.plan.puertos.entry(a.clone()).or_default().insert(1, crate::plan_red::Manual::Troncal);
+        // otro programa tiene abierto el archivo: no se puede dejar el respaldo
+        let abierto = std::fs::OpenOptions::new().read(true).share_mode(1).open(c.join("switches").join("A.json")).unwrap();
+        let antes = t.rack("R").unwrap().clone();
+        assert!(t.eliminar_switch(&a).is_err());
+        assert_eq!((t.rack("R"), t.plan.ips.len()), (Some(&antes), 1), "sigue en su lugar, con sus cables y su IP");
+        drop(abierto);
+        t.eliminar_switch(&a).unwrap();
+        assert!(!t.rack("R").unwrap().tiene(&a) && t.rack("R").unwrap().cables.is_empty());
+        let otra = Taller::cargar(&c);
+        assert!(otra.plan.ips.is_empty() && otra.plan.puertos.is_empty(), "su IP queda libre");
+        // una PDU vertical no está en `equipos`, pero también tiene que salir
+        let pdu = t.agregar_modelo("R", crate::catalogo::buscar("Genérico Vertical 24 tomas 16A").unwrap(), None).unwrap();
+        t.eliminar_switch(&pdu).unwrap();
+        assert!(!t.rack("R").unwrap().tiene(&pdu));
+    }
+
+    #[test]
+    fn el_cartel_de_un_guardado_se_va_con_el_nombre_viejo() {
+        let c = carpeta("cartel");
+        let mut t = Taller::cargar(&c);
+        std::fs::create_dir_all(c.join("switches").join("A.tmp")).unwrap(); // así no se puede guardar
+        std::fs::create_dir_all(c.join("racks").join("R.tmp")).unwrap();
+        let a = t.crear_switch("A", 24, 4, SWITCH_T);
+        t.crear_rack("R");
+        assert_eq!(t.errores.len(), 2);
+        t.renombrar_switch(&a, "B");
+        t.renombrar_rack("R", "S");
+        assert_eq!(t.error_guardado(), None, "con el nombre nuevo se guardaron bien");
+    }
+
+    #[test]
+    fn mover_un_equipo_deja_su_paso_sin_hacer() {
+        let mut t = Taller::cargar(&carpeta("pasos"));
+        let a = t.crear_switch("A", 24, 4, SWITCH_T);
+        let b = t.crear_switch("B", 24, 4, SWITCH_T);
+        t.crear_rack("R");
+        t.agregar("R", &a);
+        t.agregar("R", &b);
+        let tildar = |t: &mut Taller| for id in [&a, &b] { t.marcar_hecho("R", &format!("equipo:{id}"), true); };
+        let quedan = |t: &Taller| [&a, &b].map(|id| t.rack("R").unwrap().hecho.contains(&format!("equipo:{id}")));
+        tildar(&mut t);
+        t.mover("R", &a, 1);
+        assert_eq!(quedan(&t), [true, true], "ya estaba ahí");
+        t.mover("R", &a, 5);
+        assert_eq!(quedan(&t), [false, true]);
+        tildar(&mut t);
+        t.mover("R", &a, 2);
+        assert_eq!(quedan(&t), [false, false], "cambiaron de lugar entre ellos");
+        tildar(&mut t);
+        t.acomodar("R", &BTreeMap::from([(a.clone(), 2), (b.clone(), 9)]));
+        assert_eq!(quedan(&t), [true, false]);
+        t.dar_vuelta("R", &a);
+        assert_eq!(quedan(&t), [false, false]);
+        tildar(&mut t);
+        t.sacar("R", &a);
+        assert_eq!(quedan(&t), [false, true]);
+    }
+
+    #[test]
+    fn agregar_al_rack_entra_o_dice_por_que() {
+        let mut t = Taller::cargar(&carpeta("agregar"));
+        t.crear_rack("R");
+        t.cambiar_unidades("R", 3).unwrap();
+        let grande = t.agregar_modelo("R", crate::catalogo::buscar("Genérico Patchera 48 Cat6 2U").unwrap(), None).unwrap();
+        t.sacar("R", &grande);
+        let nombre = t.switch(&grande).unwrap().nombre.clone();
+        let medio = t.agregar_o_crear("R", "Medio", SWITCH_T, 24, 4).unwrap();
+        t.mover("R", &medio, 2);
+        assert!(t.agregar_o_crear("R", &nombre, PATCHERA, 48, 0).unwrap_err().contains("2 unidades"), "hay dos libres, pero no seguidas");
+        t.mover("R", &medio, 1);
+        assert_eq!(t.agregar_o_crear("R", &nombre, PATCHERA, 48, 0), Ok(grande));
+        assert!(t.agregar_o_crear("R", "Nuevo", SWITCH_T, 24, 4).unwrap_err().contains("lleno"));
+        assert!(t.por_nombre("Nuevo").is_none(), "si no entra no se crea");
+        assert!(t.agregar_o_crear("R", "Medio", SWITCH_T, 24, 4).unwrap_err().contains("ya está en un rack"));
+        t.sacar("R", &medio);
+        t.poner(&medio, 20, &[("nombre", "PC".into())]);
+        assert!(t.agregar_o_crear("R", "Medio", SWITCH_T, 8, 4).unwrap_err().contains("quedarían afuera"));
+        assert_eq!(t.agregar_o_crear("R", "Medio", SWITCH_T, 48, 4), Ok(medio.clone()));
+        assert_eq!(t.switch(&medio).unwrap().cobre, 48);
     }
 
     #[test]

@@ -59,7 +59,7 @@ pub enum Dialogo {
     /// (id, nombre de ahora, el nuevo), para confirmar
     Renombrar(Vec<(String, String, String)>),
     Sacar { rack: String, id: String },
-    Eliminar { rack: String, id: String },
+    Eliminar(String),
 }
 
 impl Dialogo {
@@ -178,6 +178,7 @@ impl Ventana {
         v.pestana = match texto("pestana").as_deref() { Some("rack") => Pestana::Rack, Some("juntos") => Pestana::Juntos,
                                                         Some("detalle") => Pestana::Detalle, Some("consola") => Pestana::Consola,
                                                         _ => Pestana::Switch };
+        let _ = carpetas::guardar_pendientes(&c.lecturas()); // si sigue abierto en Excel, esperan a la próxima
         let copiados = carpetas::preparar_base(c);
         v.cargar_base();
         match copiados {
@@ -421,13 +422,15 @@ impl Ventana {
             self.taller.terminada(modelo::ficha_de(&r, &Self::clave(lectura.inicio), &lectura.nota));
         }
         match carpetas::guardar_lectura(&self.c.lecturas(), &r, &resultado, &lectura.nota, lectura.ruta.as_deref()) {
-            Ok(()) => {
-                self.estado = format!("Guardado en {}{}", self.c.lecturas().display(),
+            Ok(escrita) => {
+                let donde = self.c.lecturas().display().to_string();
+                self.estado = format!("{}{}", if escrita { format!("Guardado en {donde}") }
+                                      else { format!("No pude escribir en {donde} (¿abierto en Excel?): la lectura espera al lado y entra sola con la próxima") },
                                       lectura.ruta.as_ref().and_then(|p| p.file_name()).map(|n| format!(" · captura {}", n.to_string_lossy())).unwrap_or_default());
                 self.ultimo_guardado = format!("Último cable: {}{resultado}", if r.categoria.is_empty() { String::new() } else { format!("{} · ", r.categoria) });
                 self.anterior = self.ultimo_guardado.clone();
             }
-            Err(e) => self.estado = format!("No pude guardar la lectura (¿lecturas.csv abierto en Excel?): {e}"),
+            Err(e) => self.estado = format!("No pude guardar la lectura: {e}"),
         }
     }
 
@@ -906,7 +909,7 @@ impl Ventana {
                         if mismo || n.is_empty() {
                             cerrar = true;
                         } else if !self.taller.nombre_libre(&n, false) {
-                            ui.colored_label(AVISO, format!("Ya hay un equipo «{n}» (o el nombre no sirve para un archivo)."));
+                            ui.colored_label(AVISO, format!("Ya hay un equipo o un archivo «{n}» (o el nombre no sirve para un archivo)."));
                         } else {
                             match renombrar {
                                 Some(id) => self.taller.renombrar_switch(id, &n),
@@ -1111,7 +1114,7 @@ impl Ventana {
                         if n.is_empty() || renombrar.as_deref() == Some(n.as_str()) {
                             cerrar = true;
                         } else if !self.taller.nombre_libre(&n, true) {
-                            ui.colored_label(AVISO, format!("Ya hay un rack «{n}» (o el nombre no sirve para un archivo)."));
+                            ui.colored_label(AVISO, format!("Ya hay un rack o un archivo «{n}» (o el nombre no sirve para un archivo)."));
                         } else {
                             match renombrar {
                                 Some(viejo) => self.taller.renombrar_rack(viejo, &n),
@@ -1227,13 +1230,12 @@ impl Ventana {
                         cerrar |= ui.button("Cancelar").clicked();
                     });
                 }
-                Dialogo::Eliminar { rack, id } => {
+                Dialogo::Eliminar(id) => {
                     let (sw, cargados) = self.taller.switch(id).map(|s| (s.nombre.clone(), s.puertos.len())).unwrap_or_default();
                     ui.label(format!("¿Elimino «{sw}» del todo? Tiene {cargados} puertos cargados.\n\nEl archivo no se borra: queda como respaldo \
                                       (.borrado, con fecha y hora) en la carpeta switches, por si hace falta recuperarlo."));
                     ui.horizontal(|ui| {
                         if ui.button("Eliminar").clicked() {
-                            self.taller.sacar(rack, id);
                             if let Err(e) = self.taller.eliminar_switch(id) {
                                 self.taller.mensajes.push(format!("No pude eliminar: {e}"));
                             }
@@ -1312,7 +1314,7 @@ impl Ventana {
                         if let Some(sw) = actual {
                             if texto != sw.nombre {
                                 if !self.taller.nombre_libre(&texto, false) {
-                                    error = Some(format!("Ya hay un equipo «{texto}»."));
+                                    error = Some(format!("Ya hay un equipo o un archivo «{texto}»."));
                                     return;
                                 }
                                 self.taller.renombrar_switch(id, &texto);
@@ -1333,30 +1335,13 @@ impl Ventana {
                         *cerrar = true;
                     }
                     None => {
-                        if self.taller.rack(&rack).and_then(|r| r.libre(1, false)).is_none() {
-                            error = Some("El rack está lleno: agrandalo con «Unidades».".into());
-                            return;
+                        match self.taller.agregar_o_crear(&rack, &texto, tipo, c, s) {
+                            Ok(id) => {
+                                self.est_rack.marcar_equipo(&id);
+                                *cerrar = true;
+                            }
+                            Err(e) => error = Some(e),
                         }
-                        let id = match self.taller.por_nombre(&texto).cloned() {
-                            Some(sw) if sw.tipo != tipo || self.taller.en_que_rack(&sw.id).is_some() => {
-                                error = Some(format!("«{texto}» ya está en un rack, o es de otro tipo."));
-                                return;
-                            }
-                            Some(sw) => {
-                                if (c, s) != (sw.cobre, sw.sfp) && sw.sobran(c, s).is_empty() {
-                                    self.taller.redimensionar(&sw.id, c, s);
-                                }
-                                sw.id
-                            }
-                            None if !self.taller.nombre_libre(&texto, false) => {
-                                error = Some(format!("El nombre «{texto}» no sirve para un archivo, o se parece a otro."));
-                                return;
-                            }
-                            None => self.taller.crear_switch(&texto, c, s, tipo),
-                        };
-                        self.taller.agregar(&rack, &id);
-                        self.est_rack.marcar_equipo(&id);
-                        *cerrar = true;
                     }
                 }
             }

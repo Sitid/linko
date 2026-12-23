@@ -186,7 +186,7 @@ pub struct Totales {
 }
 
 pub fn totales(rack: &Rack, por_id: &HashMap<String, &Switch>) -> Totales {
-    let mut t = Totales { usadas: rack.equipos.keys().map(|id| rack.alto(id)).sum(), ..Default::default() };
+    let mut t = Totales { usadas: (1..=rack.unidades).filter(|u| rack.en_cara(*u, false).or(rack.en_cara(*u, true)).is_some()).count() as u32, ..Default::default() };
     for id in rack.ids() {
         match por_id.get(id).and_then(|s| s.del_catalogo()) {
             Some(m) => {
@@ -377,6 +377,18 @@ mod pruebas {
 
     fn poner(t: &mut Taller, clave: &str, u: u32) -> String {
         t.agregar_modelo("R", crate::catalogo::buscar(clave).unwrap(), Some(u)).unwrap()
+    }
+
+    #[test]
+    fn adelante_y_atras_en_la_misma_unidad_se_cuenta_una_vez() {
+        let mut t = taller("usadas");
+        let m = |clave| crate::catalogo::buscar(clave).unwrap();
+        t.agregar_modelo_en("R", m("Dell PowerEdge R750"), Some(5), false).unwrap(); // 5 y 6
+        t.agregar_modelo_en("R", m("Aruba CX 6200F 24G PoE4"), Some(6), true).unwrap();
+        t.agregar_modelo_en("R", m("Aruba CX 6200F 24G PoE4"), Some(9), true).unwrap();
+        let (r, ids) = (t.rack("R").unwrap(), t.por_id());
+        assert_eq!(totales(r, &ids).usadas, 3);
+        assert!(controles(r, &ids).iter().any(|c| c.1 == "17 de 20 unidades libres"));
     }
 
     #[test]

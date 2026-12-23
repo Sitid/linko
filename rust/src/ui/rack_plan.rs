@@ -108,11 +108,20 @@ pub fn red(ui: &mut Ui, est: &EstadoRack, taller: &Taller, r: &Rack, por_id: &Ha
         ui.add(egui::Label::new(RichText::new(texto).color(color_nivel(nivel))).wrap());
     }
     seccion(ui, "VLANs", true, |ui| {
-        let mut sacar = None;
+        let (mut sacar, mut renumerar) = (None, None);
         for (i, v) in plan.vlans.iter_mut().enumerate() {
             ui.push_id(i, |ui| {
                 ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut v.id).range(1..=4094)).on_hover_text("Número de VLAN");
+                    // se cambia al terminar de escribir o de arrastrar: a mitad de camino puede pasar por el número de otra
+                    let clave = ui.scope_id().with(("numero", v.id));
+                    let mut id = ui.data(|d| d.get_temp(clave)).unwrap_or(v.id);
+                    let r = ui.add(egui::DragValue::new(&mut id).range(1..=4094)).on_hover_text("Número de VLAN");
+                    if r.dragged() || r.has_focus() {
+                        ui.data_mut(|d| d.insert_temp(clave, id));
+                    } else if id != v.id {
+                        ui.data_mut(|d| d.remove::<u16>(clave));
+                        renumerar = Some((i, id));
+                    }
                     ui.add(egui::TextEdit::singleline(&mut v.nombre).desired_width(ancho - 192.0).hint_text("nombre"));
                     let uso = USOS.iter().find(|u| u.0 == v.uso).map_or("Otra", |u| u.1);
                     egui::ComboBox::from_id_salt("uso").width(88.0).selected_text(uso).truncate().show_ui(ui, |ui| {
@@ -131,6 +140,11 @@ pub fn red(ui: &mut Ui, est: &EstadoRack, taller: &Taller, r: &Rack, por_id: &Ha
                 });
                 ui.add_space(4.0);
             });
+        }
+        if let Some((i, id)) = renumerar {
+            if !plan.renumerar(i, id) {
+                *dialogo = Some(Dialogo::Mensaje { titulo: "VLANs".into(), texto: format!("La VLAN {id} ya está en el plan: elegí otro número.") });
+            }
         }
         if let Some(i) = sacar {
             plan.vlans.remove(i);

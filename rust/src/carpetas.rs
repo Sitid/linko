@@ -112,26 +112,42 @@ fn campo_csv(texto: &str) -> String {
     if texto.contains([';', '"', '\r', '\n']) { format!("\"{}\"", texto.replace('"', "\"\"")) } else { texto }
 }
 
-/// Agrega una fila a lecturas.csv (separado por «;» para Excel en español). El archivo se abre y se cierra en cada
-/// fila: si está abierto en Excel, la escritura falla y el error vuelve al que llamó.
-pub fn guardar_lectura(ruta: &Path, r: &Resultado, resultado: &str, nota: &str, captura: Option<&Path>) -> std::io::Result<()> {
+/// Al final del archivo, con los títulos si es nuevo. Se abre y se cierra cada vez: si está abierto en Excel, falla.
+fn agregar_filas(ruta: &Path, filas: &str) -> std::io::Result<()> {
+    let titulos = if ruta.exists() { String::new() } else { format!("\u{FEFF}{}\r\n", COLUMNAS_LECTURA.map(campo_csv).join(";")) };
+    std::fs::OpenOptions::new().create(true).append(true).open(ruta)?.write_all((titulos + filas).as_bytes())
+}
+
+fn pendientes(ruta: &Path) -> PathBuf {
+    ruta.with_file_name("lecturas_pendientes.txt")
+}
+
+/// Pasa a lecturas.csv las filas que esperaban porque estaba abierto en Excel.
+pub fn guardar_pendientes(ruta: &Path) -> std::io::Result<()> {
+    let espera = pendientes(ruta);
+    if !espera.exists() {
+        return Ok(());
+    }
+    agregar_filas(ruta, &std::fs::read_to_string(&espera)?)?;
+    std::fs::remove_file(espera)
+}
+
+/// Agrega una fila a lecturas.csv (separado por «;» para Excel en español). Si no se puede (está abierto en Excel), la fila
+/// queda en un archivo aparte y entra con la próxima. Devuelve si ya está en lecturas.csv.
+pub fn guardar_lectura(ruta: &Path, r: &Resultado, resultado: &str, nota: &str, captura: Option<&Path>) -> std::io::Result<bool> {
     if let Some(carpeta) = ruta.parent() {
         std::fs::create_dir_all(carpeta)?;
-    }
-    let nueva = !ruta.exists();
-    let mut texto = String::new();
-    if nueva {
-        texto.push('\u{FEFF}');
-        texto.push_str(&COLUMNAS_LECTURA.map(campo_csv).join(";"));
-        texto.push_str("\r\n");
     }
     let captura = captura.and_then(|c| c.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let fila = [crate::red::hora_local("%Y-%m-%d %H:%M"), r.categoria.clone(), resultado.to_string(), r.ip.clone(),
                 r.nombre.clone(), r.tipo.clone(), r.marca.clone(), r.modelo.clone(), r.mac.clone(), r.fuente_nombre.clone(),
                 r.grabado.clone(), r.avisos.join(" | "), nota.to_string(), captura];
-    texto.push_str(&fila.iter().map(|c| campo_csv(c)).collect::<Vec<_>>().join(";"));
-    texto.push_str("\r\n");
-    std::fs::OpenOptions::new().create(true).append(true).open(ruta)?.write_all(texto.as_bytes())
+    let fila = fila.iter().map(|c| campo_csv(c)).collect::<Vec<_>>().join(";") + "\r\n";
+    if guardar_pendientes(ruta).and_then(|_| agregar_filas(ruta, &fila)).is_ok() {
+        return Ok(true);
+    }
+    std::fs::OpenOptions::new().create(true).append(true).open(pendientes(ruta))?.write_all(fila.as_bytes())?;
+    Ok(false)
 }
 
 #[cfg(test)]
@@ -151,5 +167,25 @@ mod pruebas {
         assert!(texto.starts_with("\u{FEFF}Fecha;Categoría;"));
         assert_eq!(texto.matches("'@cmd").count(), 2);
         std::fs::remove_file(ruta).ok();
+    }
+
+    #[test]
+    fn con_excel_abierto_la_fila_espera() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let c = std::env::temp_dir().join(format!("pendientes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&c);
+        let ruta = c.join("lecturas.csv");
+        let guardar = |nombre: &str| guardar_lectura(&ruta, &Resultado { nombre: nombre.into(), ..Default::default() }, "x", "", None).unwrap();
+        assert!(guardar("UNO"));
+        let excel = std::fs::OpenOptions::new().read(true).share_mode(1).open(&ruta).unwrap();
+        assert!(!guardar("DOS") && !guardar("TRES"), "avisa que esperan");
+        assert!(guardar_pendientes(&ruta).is_err());
+        drop(excel);
+        assert!(guardar("CUATRO"));
+        let texto = std::fs::read_to_string(&ruta).unwrap();
+        let orden: Vec<_> = ["Fecha;", "UNO", "DOS", "TRES", "CUATRO"].iter().map(|x| texto.find(x).unwrap_or_else(|| panic!("falta {x}: {texto}"))).collect();
+        assert!(orden.is_sorted() && texto.lines().count() == 5, "{texto}");
+        assert!(!pendientes(&ruta).exists());
+        std::fs::remove_dir_all(c).ok();
     }
 }

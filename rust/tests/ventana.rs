@@ -312,6 +312,65 @@ fn rack_en_3d_con_el_mouse_catalogo_y_deshacer() {
     assert_eq!(t.rack("R").unwrap().unidades, 12);
 }
 
+/// Elegir otro rack en la lista no le pone las unidades del que se estaba viendo.
+#[test]
+fn elegir_otro_rack_no_le_cambia_las_unidades() {
+    let c = carpeta("ventana-unidades");
+    let mut t = Taller::cargar(&c);
+    t.crear_rack("Chico");
+    t.crear_rack("Grande");
+    t.cambiar_unidades("Grande", 42).unwrap();
+    let mut est = rack::EstadoRack::default();
+    est.elegido = Some("Grande".into());
+    let mut dialogo: Option<Dialogo> = None;
+    let mut banco = Banco::new();
+    let mut dibujar = |ui: &mut egui::Ui| { rack::panel(ui, &mut est, &mut t, &mut dialogo, &c); };
+    banco.tocar("Grande", &mut dibujar);
+    banco.tocar("Chico", &mut dibujar);
+    drop(dibujar);
+    assert_eq!(est.elegido.as_deref(), Some("Chico"));
+    assert_eq!((t.rack("Chico").unwrap().unidades, t.rack("Grande").unwrap().unidades), (12, 42));
+}
+
+/// El número de una VLAN se cambia recién al terminar de escribirlo, con los puertos que la tenían; uno repetido se rechaza.
+#[test]
+fn cambiar_el_numero_de_una_vlan_escribiendo() {
+    use identificar_equipo::plan_red::{Manual, PlanRed};
+    let c = carpeta("ventana-vlan");
+    let mut t = Taller::cargar(&c);
+    t.crear_rack("R");
+    let a = t.crear_switch("SW-A", 24, 4, SWITCH_T);
+    t.agregar("R", &a);
+    t.plan.vlans = PlanRed::de_ejemplo();
+    t.plan.puertos.entry(a.clone()).or_default().extend([(4, Manual::Vlan(20)), (5, Manual::Vlan(30))]);
+    let mut est = rack::EstadoRack::default();
+    let mut dialogo: Option<Dialogo> = None;
+    let mut banco = Banco::new();
+    banco.tam = Vec2::new(1500.0, 1300.0);
+    let enter = Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::default() };
+    macro_rules! escribir { ($numero:expr, $letras:expr) => {{
+        let mut d = |ui: &mut egui::Ui| { rack::panel(ui, &mut est, &mut t, &mut dialogo, &c); };
+        banco.tocar($numero, &mut d);
+        for x in $letras { banco.cuadro(vec![Event::Text(x.to_string())], &mut d); }
+        banco.cuadro(vec![enter.clone()], &mut d);
+        banco.cuadro(vec![], &mut d);
+        banco.cuadro(vec![], &mut d);
+    }}}
+    {
+        let mut d = |ui: &mut egui::Ui| { rack::panel(ui, &mut est, &mut t, &mut dialogo, &c); };
+        banco.tocar("Red", &mut d);
+    }
+    escribir!("20", ["3", "0", "1"]); // a mitad de camino dice 30, que es otra
+    let ids: Vec<u16> = t.plan.vlans.iter().map(|v| v.id).collect();
+    assert_eq!(ids, [10, 301, 30, 40, 50, 60, 999]);
+    assert_eq!((t.plan.puertos[&a][&4], t.plan.puertos[&a][&5]), (Manual::Vlan(301), Manual::Vlan(30)));
+    assert_eq!(Taller::cargar(&c).plan, t.plan, "quedó guardado");
+    assert!(dialogo.is_none());
+    escribir!("301", ["4", "0"]);
+    assert_eq!(t.plan.vlans[1].id, 301, "la 40 ya está: no cambia");
+    assert!(dialogo.is_some(), "y avisa");
+}
+
 /// Lo de diseñar el rack, tocando los botones por su nombre: enchufar, el plan de VLAN, los precios, el optimizador, el
 /// modo instalador y dar vuelta un equipo. Cada cambio queda guardado y Ctrl+Z deshace los del rack.
 #[test]

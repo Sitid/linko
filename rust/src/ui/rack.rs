@@ -548,6 +548,9 @@ pub fn panel(ui: &mut Ui, est: &mut EstadoRack, taller: &mut Taller, dialogo: &m
                 ui.selectable_value(&mut est.elegido, Some(r.nombre.clone()), &r.nombre);
             }
         });
+        if est.rack_visto != est.elegido {
+            est.ed_unidades = 0; // recién elegido: que no reciba las unidades del rack anterior
+        }
         if ui.button("Nuevo…").clicked() {
             *dialogo = Some(Dialogo::NombreRack { renombrar: None, nombre: String::new(), plantilla: 0 });
         }
@@ -964,7 +967,7 @@ pub fn panel(ui: &mut Ui, est: &mut EstadoRack, taller: &mut Taller, dialogo: &m
                 ui.close();
             }
             if conocido.is_some() && ui.button("Eliminar del todo…").clicked() {
-                *dialogo = Some(Dialogo::Eliminar { rack: nombre_rack.clone(), id: id.clone() });
+                *dialogo = Some(Dialogo::Eliminar(id.clone()));
                 ui.close();
             }
         }

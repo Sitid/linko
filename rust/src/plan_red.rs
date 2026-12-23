@@ -136,6 +136,16 @@ impl PlanRed {
         n
     }
 
+    /// Le cambia el número, también en los puertos donde se eligió a mano. Falso (y no cambia nada) si ya hay otra con ese.
+    pub fn renumerar(&mut self, i: usize, nuevo: u16) -> bool {
+        if self.vlans.iter().any(|v| v.id == nuevo) {
+            return false;
+        }
+        let viejo = std::mem::replace(&mut self.vlans[i].id, nuevo);
+        self.puertos.values_mut().flat_map(|m| m.values_mut()).filter(|x| **x == Manual::Vlan(viejo)).for_each(|x| *x = Manual::Vlan(nuevo));
+        true
+    }
+
     fn vlan_de_gestion(&self) -> Option<&Vlan> {
         self.de_uso("gestion").filter(|v| red(&v.red).is_some())
     }
@@ -228,12 +238,17 @@ impl PlanRed {
         let troncal = || c("troncal", nativa, self.vlans.iter().map(|v| v.id).filter(|v| Some(*v) != nativa).collect());
         match self.puertos.get(&sw.id).and_then(|m| m.get(&p)) {
             Some(Manual::Troncal) => return (troncal(), "a mano"),
-            Some(Manual::Vlan(v)) => return (c("acceso", Some(*v), vec![]), "a mano"),
-            None => {}
+            Some(Manual::Vlan(v)) if self.vlans.iter().any(|x| x.id == *v) => return (c("acceso", Some(*v), vec![]), "a mano"),
+            _ => {} // o la que se eligió ya no está en el plan
         }
-        if let Some(leido) = sw.config.get(&p).filter(|l| l.vlan.is_some() || !l.etiquetadas.is_empty()) {
+        if let Some(leido) = sw.config.get(&p).filter(|l| l.vlan.is_some() || !l.etiquetadas.is_empty() || l.modo == "troncal") {
             let texto = if leido.descripcion.is_empty() { &descripcion } else { &leido.descripcion };
-            return (ConfigPuerto { descripcion: limpio(texto), interfaz: String::new(), ..leido.clone() }, "leído");
+            let mut c = ConfigPuerto { descripcion: limpio(texto), interfaz: String::new(), ..leido.clone() };
+            if c.modo == "troncal" && c.etiquetadas.is_empty() {
+                // sin lista lleva todas; en Comware y Huawei, solo la 1
+                c.etiquetadas = if matches!(idioma(sw), Idioma::Comware | Idioma::Vrp) { "1" } else { "todas" }.into();
+            }
+            return (c, "leído");
         }
         let grupo = ficha.map(|f| f.grupo.as_str()).or(punta.as_ref().and_then(|(o, q)| o.puertos.get(q)).map(|f| f.grupo.as_str())).unwrap_or("");
         if grupo == UPLINK || ficha.is_some_and(|f| f.enlace) || punta.as_ref().is_some_and(|(o, _)| o.es_red()) {
@@ -277,9 +292,11 @@ pub fn renombres(taller: &Taller, rack: &str) -> Vec<(String, String, String)> {
         .filter(|(_, s)| ![ORGANIZADOR, BANDEJA, CIEGA].contains(&s.tipo.as_str())).collect();
     suyos.sort_by_key(|(u, s)| (*u, r.verticales.get(&s.id).copied(), s.nombre.clone()));
     let clave = |n: &str| archivo(n).to_lowercase();
-    let mut usados: BTreeSet<String> = taller.switches.iter().filter(|s| !suyos.iter().any(|(_, x)| x.id == s.id)).map(|s| clave(&s.nombre)).collect();
+    // sirve uno que no usa nadie, o el de otro de estos, que también cambia
+    let sirve = |n: &str| taller.nombre_libre(n, false) || suyos.iter().any(|(_, s)| clave(&s.nombre) == clave(n));
+    let mut usados: BTreeSet<String> = BTreeSet::new();
     let mut v = Vec::new();
-    for (u, s) in suyos {
+    for (u, s) in &suyos {
         let armar = |n: u32| {
             let t = taller.plan.patron.replace("{SITIO}", &nombre_corto(&taller.plan.sitio)).replace("{RACK}", &nombre_corto(rack))
                 .replace("{TIPO}", crate::catalogo::sigla(&s.tipo)).replace("{NN}", &format!("{n:02}")).replace("{N}", &n.to_string())
@@ -288,7 +305,7 @@ pub fn renombres(taller: &Taller, rack: &str) -> Vec<(String, String, String)> {
         };
         // un patrón sin número repite: se le agrega
         let nuevo = (1..500).map(|n| if n > 1 && armar(1) == armar(2) { format!("{}-{n}", armar(1)) } else { armar(n) })
-            .find(|n| !n.is_empty() && !usados.contains(&clave(n)));
+            .find(|n| !usados.contains(&clave(n)) && sirve(n));
         let Some(nuevo) = nuevo else { continue };
         usados.insert(clave(&nuevo));
         if clave(&nuevo) != clave(&s.nombre) {
@@ -308,7 +325,14 @@ pub fn renombrar(taller: &mut Taller, lista: Vec<(String, String, String)>) {
             taller.renombrar_switch(&id, &nuevo);
             continue;
         }
-        let (id, viejo, _) = faltan[0].clone();
+        let (id, viejo, nuevo) = faltan[0].clone();
+        let lo_tiene = |id: &String| taller.switch(id).is_some_and(|s| archivo(&s.nombre).to_lowercase() == archivo(&nuevo).to_lowercase());
+        if !faltan[1..].iter().any(|(otro, ..)| lo_tiene(otro)) {
+            // no lo va a liberar ninguno de estos
+            taller.mensajes.push(format!("No pude renombrar «{viejo}»: «{nuevo}» ya está usado."));
+            faltan.remove(0);
+            continue;
+        }
         let Some(provisorio) = (1..100).map(|n| format!("{viejo} (cambiando {n})")).find(|n| taller.nombre_libre(n, false)) else { return };
         let antes = taller.switch(&id).map(|s| s.nombre.clone());
         taller.renombrar_switch(&id, &provisorio);
@@ -428,6 +452,9 @@ pub fn generar(plan: &PlanRed, rack: &Rack, por_id: &PorId, sw: &Switch, idioma:
         let bits = red(&v.red).unwrap().1;
         (v.id, Ipv4Addr::from(x), bits, Ipv4Addr::from(mascara(bits)), v.puerta())
     });
+    let troncal = |c: &ConfigPuerto, etiquetadas: &[u16]| c.modo == "troncal" || !etiquetadas.is_empty();
+    // en un troncal la que va sin etiqueta también tiene que estar permitida
+    let permitidas = |c: &ConfigPuerto, etiquetadas: &[u16]| etiquetadas.iter().copied().chain(c.vlan).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>();
     let mut t = String::new();
     let signo = match idioma { Idioma::ProCurve => ";", Idioma::ArubaCx | Idioma::Cisco | Idioma::Ruckus => "!", _ => "#" };
     if idioma != Idioma::Planilla {
@@ -446,15 +473,12 @@ pub fn generar(plan: &PlanRed, rack: &Rack, por_id: &PorId, sw: &Switch, idioma:
             for (i, c, etiquetadas, _) in &puertos {
                 l!("interface {i}\n    {}shutdown\n    no routing", if c.apagado { "" } else { "no " });
                 if !c.descripcion.is_empty() { l!("    description {}", c.descripcion); }
-                if etiquetadas.is_empty() {
-                    if let Some(v) = c.vlan { l!("    vlan access {v}"); }
-                } else {
+                if troncal(c, etiquetadas) {
                     if let Some(v) = c.vlan { l!("    vlan trunk native {v}"); }
-                    // la nativa también tiene que estar permitida
-                    let mut permitidas = etiquetadas.clone();
-                    permitidas.extend(c.vlan);
-                    permitidas.sort_unstable();
-                    l!("    vlan trunk allowed {}", lista(&permitidas, ","));
+                    let permitidas = permitidas(c, etiquetadas);
+                    if !permitidas.is_empty() { l!("    vlan trunk allowed {}", lista(&permitidas, ",")); }
+                } else if let Some(v) = c.vlan {
+                    l!("    vlan access {v}");
                 }
             }
         }
@@ -464,18 +488,16 @@ pub fn generar(plan: &PlanRed, rack: &Rack, por_id: &PorId, sw: &Switch, idioma:
             for (i, c, etiquetadas, _) in &puertos {
                 l!("interface {i}");
                 if !c.descripcion.is_empty() { l!(" description {}", c.descripcion); }
-                if etiquetadas.is_empty() {
+                if troncal(c, etiquetadas) {
+                    l!(" switchport mode trunk");
+                    if let Some(v) = c.vlan { l!(" switchport trunk native vlan {v}"); }
+                    let permitidas = permitidas(c, etiquetadas);
+                    if !permitidas.is_empty() { l!(" switchport trunk allowed vlan {}", lista(&permitidas, ",")); }
+                } else {
                     l!(" switchport mode access");
                     if let Some(v) = c.vlan { l!(" switchport access vlan {v}"); }
                     if let Some(v) = c.voz { l!(" switchport voice vlan {v}"); }
                     l!(" spanning-tree portfast");
-                } else {
-                    l!(" switchport mode trunk");
-                    if let Some(v) = c.vlan { l!(" switchport trunk native vlan {v}"); }
-                    let mut permitidas = etiquetadas.clone();
-                    permitidas.extend(c.vlan);
-                    permitidas.sort_unstable();
-                    l!(" switchport trunk allowed vlan {}", lista(&permitidas, ","));
                 }
                 l!(" {}shutdown\n!", if c.apagado { "" } else { "no " });
             }
@@ -491,18 +513,16 @@ pub fn generar(plan: &PlanRed, rack: &Rack, por_id: &PorId, sw: &Switch, idioma:
             for (i, c, etiquetadas, _) in &puertos {
                 l!("interface {i}");
                 if !c.descripcion.is_empty() { l!(" description {}", c.descripcion); }
-                if etiquetadas.is_empty() {
-                    l!(" port link-type access");
-                    if let Some(v) = c.vlan { l!(" port {} vlan {v}", if vrp { "default" } else { "access" }); }
-                } else {
+                if troncal(c, etiquetadas) {
                     let permitir = if vrp { "allow-pass" } else { "permit" };
-                    let mut permitidas = etiquetadas.clone();
-                    permitidas.extend(c.vlan);
-                    permitidas.sort_unstable();
+                    let permitidas = permitidas(c, etiquetadas);
                     l!(" port link-type trunk");
                     if !permitidas.contains(&1) { l!(" undo port trunk {permitir} vlan 1"); }
-                    l!(" port trunk {permitir} vlan {}", lista(&permitidas, " "));
+                    if !permitidas.is_empty() { l!(" port trunk {permitir} vlan {}", lista(&permitidas, " ")); }
                     if let Some(v) = c.vlan { l!(" port trunk pvid vlan {v}"); }
+                } else {
+                    l!(" port link-type access");
+                    if let Some(v) = c.vlan { l!(" port {} vlan {v}", if vrp { "default" } else { "access" }); }
                 }
                 if c.apagado { l!(" shutdown"); }
                 l!("#");
@@ -546,9 +566,9 @@ pub fn generar(plan: &PlanRed, rack: &Rack, por_id: &PorId, sw: &Switch, idioma:
             for (i, c, etiquetadas, _) in &puertos {
                 if !c.descripcion.is_empty() { l!("set interfaces {i} description \"{}\"", c.descripcion); }
                 if c.apagado { l!("set interfaces {i} disable"); }
-                let modo = if etiquetadas.is_empty() { "access" } else { "trunk" };
+                let modo = if troncal(c, etiquetadas) { "trunk" } else { "access" };
                 l!("set interfaces {i} unit 0 family ethernet-switching interface-mode {modo}");
-                if !etiquetadas.is_empty() {
+                if troncal(c, etiquetadas) {
                     if let Some(v) = c.vlan { l!("set interfaces {i} native-vlan-id {v}"); }
                 }
                 for v in c.vlan.iter().chain(etiquetadas) { l!("set interfaces {i} unit 0 family ethernet-switching vlan members {}", de(v)); }
@@ -681,6 +701,48 @@ mod pruebas {
         // se guarda y vuelve
         t.guardar_plan();
         assert_eq!(Taller::cargar(&t.campo).plan, t.plan);
+    }
+
+    /// Un troncal leído sin lista de VLANs sigue siendo troncal: en Cisco lleva todas, en Comware solo la 1.
+    #[test]
+    fn un_troncal_sin_lista_no_pasa_a_acceso() {
+        let config = |t: &Taller, a: &String| generar(&t.plan, t.rack("R").unwrap(), &t.por_id(), t.switch(a).unwrap(), idioma(t.switch(a).unwrap()));
+        let puerto = |texto: &str, nombre: &str| texto.split(&format!("interface {nombre}\n")).nth(1).unwrap().split(['!', '#']).next().unwrap().to_string();
+        let mut t = taller("troncal");
+        let a = poner(&mut t, "Cisco Catalyst 9200L-24P-4G");
+        let leido = "interface GigabitEthernet1/0/1\n switchport mode trunk\n!\ninterface GigabitEthernet1/0/2\n switchport trunk native vlan 99\n switchport mode trunk\n!\n\
+                     interface GigabitEthernet1/0/3\n switchport trunk native vlan 99\n switchport trunk allowed vlan none\n switchport mode trunk\n!\n";
+        t.aplicar_config(&a, crate::config_switch::leer(leido, 24, 4), "prueba");
+        let x = config(&t, &a);
+        for (n, lineas) in [(1, " switchport mode trunk\n switchport trunk allowed vlan 10,20,30,40,50,60,999\n"),
+                            (2, " switchport mode trunk\n switchport trunk native vlan 99\n switchport trunk allowed vlan 10,20,30,40,50,60,99,999\n"),
+                            (3, " switchport mode trunk\n switchport trunk native vlan 99\n switchport trunk allowed vlan 99\n")] {
+            let p = puerto(&x, &format!("GigabitEthernet1/0/{n}"));
+            assert!(p.contains(lineas) && !p.contains("access") && !p.contains("portfast"), "puerto {n}: {p}");
+        }
+        t.plan.vlans.clear(); // sin ninguna VLAN conocida no queda una lista vacía
+        assert!(puerto(&config(&t, &a), "GigabitEthernet1/0/1").starts_with(" switchport mode trunk\n no shutdown"));
+
+        let mut t = taller("troncal-comware");
+        let a = poner(&mut t, "HPE 5130 24G 4SFP+ EI");
+        t.aplicar_config(&a, crate::config_switch::leer("interface GigabitEthernet1/0/1\n port link-type trunk\n#\n", 24, 4), "prueba");
+        let p = puerto(&config(&t, &a), "GigabitEthernet1/0/1");
+        assert!(p.contains(" port link-type trunk\n port trunk permit vlan 1\n"), "{p}");
+    }
+
+    #[test]
+    fn cambiar_o_sacar_una_vlan_no_deja_puertos_en_la_vieja() {
+        let mut t = taller("renumerar");
+        let a = poner(&mut t, "Aruba CX 6200F 24G PoE4");
+        t.plan.puertos.entry(a.clone()).or_default().extend([(4, Manual::Vlan(30)), (5, Manual::Vlan(40))]);
+        let ver = |t: &Taller, p| { let (c, x) = t.plan.puerto(t.rack("R").unwrap(), &t.por_id(), t.switch(&a).unwrap(), p); (c.vlan, x) };
+        let i = t.plan.vlans.iter().position(|v| v.id == 30).unwrap();
+        assert!(!t.plan.renumerar(i, 40), "la 40 ya está");
+        assert_eq!((ver(&t, 4), ver(&t, 5)), ((Some(30), "a mano"), (Some(40), "a mano")));
+        assert!(t.plan.renumerar(i, 35));
+        assert_eq!((ver(&t, 4), ver(&t, 5)), ((Some(35), "a mano"), (Some(40), "a mano")));
+        t.plan.vlans.remove(i);
+        assert_eq!(ver(&t, 4), (Some(20), "libre"), "sin esa VLAN vuelve a «Automático»");
     }
 
     #[test]

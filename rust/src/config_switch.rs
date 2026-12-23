@@ -109,13 +109,22 @@ pub fn ubicar_anunciado(puerto: &str, descripcion: &str, modelo: &str, cobre: u3
 /// Saca de la copia guardada lo que viene después de «password», «secret», «community», «key»…: las claves no quedan
 /// en disco (la lectura de los puertos usa el texto completo, en memoria).
 pub fn sin_claves(texto: &str) -> String {
-    // auth / priv: SNMPv3 de Ruckus y Cisco; cipher: Comware (cifrado reversible); super-user-password: Ruckus
-    const CLAVES: &[&str] = &["password", "secret", "community", "key", "key-string", "psk", "passphrase", "pre-shared-key",
-                              "auth-key", "priv-pass", "auth-pass", "auth", "priv", "cipher", "super-user-password"];
+    // auth / priv: SNMPv3 de Ruckus y Cisco; cipher, simple y plain: Comware; securityname: la comunidad, en Comware.
+    // También lo que termina en -key o -password (ntp authentication-key, super-user-password)
+    const CLAVES: &[&str] = &["password", "passwd", "secret", "community", "key", "key-string", "psk", "psksecret", "passphrase", "priv-pass", "auth-pass",
+                              "auth", "priv", "cipher", "ciphertext", "simple", "plain", "plaintext", "md5", "securityname"];
     texto.lines().map(|linea| {
         let sangria = &linea[..linea.len() - linea.trim_start().len()];
         let fichas: Vec<&str> = linea.split_whitespace().collect();
-        match fichas.iter().position(|f| CLAVES.contains(&f.to_lowercase().as_str())) {
+        let bajas: Vec<String> = fichas.iter().map(|f| f.to_lowercase()).collect();
+        let es_clave = |f: &String| CLAVES.contains(&f.as_str()) || f.ends_with("-key") || f.ends_with("-password");
+        // después de la dirección viene la comunidad, sin una palabra que la anuncie; en VRRP y HSRP, después de «authentication»
+        let sin_anunciar = match bajas.first().map(String::as_str) {
+            Some("snmp-server") if bajas.get(1).is_some_and(|x| x == "host") => Some(2),
+            Some("vrrp" | "standby" | "glbp") => bajas.iter().position(|f| f == "authentication"),
+            _ => None,
+        };
+        match bajas.iter().position(es_clave).into_iter().chain(sin_anunciar).min() {
             Some(i) if i + 1 < fichas.len() => format!("{sangria}{} (oculto)", fichas[..=i].join(" ")),
             _ => linea.to_string(),
         }
@@ -127,6 +136,7 @@ fn lista_vlans(texto: &str) -> String {
     let t = texto.to_lowercase().replace(" to ", "-");
     t.split(|c: char| c == ',' || c.is_whitespace()).filter_map(|x| match x {
         "all" => Some("todas"),
+        "none" => Some("ninguna"), // no es lo mismo que no tener lista: un troncal sin lista lleva todas
         x if !x.is_empty() && x.chars().all(|c| c.is_ascii_digit() || c == '-') => Some(x),
         _ => None,
     }).collect::<Vec<_>>().join(",")
@@ -395,6 +405,16 @@ mod pruebas {
                       " snmp-agent usm-user v3 inventario grupo cipher authentication-mode sha $c$3$XYZ privacy-mode aes128 $c$3$XYZ"] {
             assert!(!sin_claves(linea).contains("XYZ"), "{}", sin_claves(linea));
         }
+        // las que no anuncia una palabra de la lista, o la anuncia una más larga
+        for linea in ["snmp-server host 10.0.0.9 version 2c XYZ", "snmp-server host 10.0.0.9 XYZ", "snmp-server host 10.0.0.9 community XYZ",
+                      "snmp-agent target-host trap address udp-domain 10.0.0.9 params securityname XYZ v2c",
+                      "ntp authentication-key 1 md5 XYZ", " ip ospf message-digest-key 1 md5 XYZ", " ip ospf authentication-key XYZ",
+                      " vrrp 1 authentication XYZ", " standby 1 authentication XYZ", " vrrp vrid 1 authentication-mode simple plain XYZ",
+                      "set system login user x authentication encrypted-password \"XYZ\"", "set passwd ENC XYZ"] {
+            assert!(!sin_claves(linea).contains("XYZ"), "{}", sin_claves(linea));
+        }
+        let queda = "aaa authentication login default group radius local\nservice password-encryption\nsnmp-server host 10.0.0.9\nvrrp 1 priority 110";
+        assert_eq!(sin_claves(queda), queda, "lo que no es una clave se sigue leyendo");
     }
 
     #[test]
