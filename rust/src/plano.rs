@@ -248,6 +248,7 @@ pub fn controles(rack: &Rack, por_id: &HashMap<String, &Switch>) -> Vec<Control>
             v.push((Nivel::Aviso, format!("{} va de un SFP a una boca de cobre ({} ↔ {}): hace falta un módulo RJ45", m.etiqueta, m.puntas[0], m.puntas[1]), None));
         }
     }
+    v.extend(crate::energia::controles(rack, por_id));
     // uno adelante y otro atrás en la misma unidad: entre los dos tiene que quedar aire
     let entre = -riel_atras(rack);
     for (u, a) in en_orden.iter().filter(|(_, s)| !rack.atras.contains(&s.id)) {

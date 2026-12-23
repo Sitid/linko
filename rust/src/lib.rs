@@ -7,6 +7,7 @@ pub mod catalogo;
 pub mod config_switch;
 pub mod consola;
 pub mod csvpy;
+pub mod energia;
 pub mod escucha;
 pub mod excel;
 pub mod modelo;

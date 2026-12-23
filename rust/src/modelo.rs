@@ -1076,6 +1076,22 @@ impl Taller {
         self.guardar_rack(nombre.trim());
     }
 
+    /// Un rack ya armado y cableado, para no empezar de cero.
+    pub fn crear_de_plantilla(&mut self, nombre: &str, (_, _, unidades, equipos): &crate::catalogo::Plantilla) {
+        let nombre = nombre.trim();
+        self.racks.push(Rack { unidades: *unidades, fondo: 1000, ..Rack::nuevo(nombre) });
+        self.racks.sort_by_key(|r| r.nombre.to_lowercase());
+        for (clave, u) in *equipos {
+            if let Some(m) = crate::catalogo::buscar(clave) {
+                self.agregar_modelo(nombre, m, Some(*u));
+            }
+        }
+        let cables = self.rack(nombre).map(|r| crate::plano::proponer(r, &self.por_id())).unwrap_or_default();
+        self.conectar_varios(nombre, &cables);
+        let energia = self.rack(nombre).map(|r| crate::energia::proponer(r, &self.por_id())).unwrap_or_default();
+        self.enchufar(nombre, &energia);
+    }
+
     /// Guarda con el nombre nuevo y borra el viejo solo si el nuevo se guardó (mejora 6).
     pub fn renombrar_rack(&mut self, viejo: &str, nuevo: &str) {
         let carpeta = self.carpeta_racks.clone();
