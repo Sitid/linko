@@ -12,6 +12,7 @@ pub mod escucha;
 pub mod excel;
 pub mod modelo;
 pub mod npcap;
+pub mod optimizar;
 pub mod pcapng;
 pub mod plan_red;
 pub mod plano;
