@@ -14,8 +14,8 @@ switch y por rack.
 
 ## Descargar
 
-**[Descargar Linko 2.1 para Windows](https://github.com/Sitid/linko/releases/download/v2.1/Linko-2.1-windows-x64.exe)**
-(`Linko-2.1-windows-x64.exe`, 38 MB) · [la última versión y las anteriores](https://github.com/Sitid/linko/releases)
+**[Descargar Linko 2.1.1 para Windows](https://github.com/Sitid/linko/releases/download/v2.1.1/Linko-2.1.1-windows-x64.exe)**
+(`Linko-2.1.1-windows-x64.exe`, 38 MB) · [la última versión y las anteriores](https://github.com/Sitid/linko/releases)
 
 - No se instala: se abre directo. Hace falta [Npcap](https://npcap.com/#download) para escuchar la placa de red.
 - El ejecutable no está firmado: si Windows muestra «Windows protegió su PC», tocá «Más información» y después
