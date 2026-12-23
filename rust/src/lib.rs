@@ -1,6 +1,7 @@
 //! Linko (antes Identificar equipo 2): el motor (sin ventana), para el ejecutable y para las pruebas.
 
 pub mod analizador;
+pub mod armado;
 pub mod base;
 pub mod carpetas;
 pub mod catalogo;
