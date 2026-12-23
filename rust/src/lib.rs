@@ -13,6 +13,7 @@ pub mod excel;
 pub mod modelo;
 pub mod npcap;
 pub mod pcapng;
+pub mod plan_red;
 pub mod plano;
 pub mod red;
 pub mod reglas;

@@ -612,10 +612,11 @@ pub fn lo_que_hay(rack: &Rack, por_id: &HashMap<String, &Switch>, sw: &Switch, p
 pub struct Taller {
     pub carpeta_switches: PathBuf,
     pub carpeta_racks: PathBuf,
-    /// la carpeta de la base: ahí van también los modelos propios y los precios
+    /// la carpeta de la base: ahí van también los modelos propios, los precios y el plan de red
     pub campo: PathBuf,
     /// lo que cuesta cada cosa de «Materiales», cargado por el usuario
     pub precios: Precios,
+    pub plan: crate::plan_red::PlanRed,
     /// archivos dañados al abrir: no se los pisa
     danados: Vec<&'static str>,
     ruta_bandeja: PathBuf,
@@ -674,6 +675,7 @@ impl Precios {
 }
 
 const PRECIOS: &str = "precios.json";
+const PLAN: &str = "plan_red.json";
 
 /// Lo guardado en ese archivo; si no está, lo de fábrica; si no se puede leer, también, y el error.
 fn leer_o_comun<T: Default + for<'a> Deserialize<'a>>(ruta: &Path) -> (T, Option<String>) {
@@ -706,6 +708,8 @@ impl Taller {
         };
         let (precios, e) = leer_o_comun(&campo.join(PRECIOS));
         anotar(PRECIOS, e);
+        let (plan, e) = leer_o_comun(&campo.join(PLAN));
+        anotar(PLAN, e);
         let mut racks = Vec::new();
         for ruta in jsons(&carpeta_racks) {
             match Rack::cargar(&ruta) {
@@ -717,7 +721,7 @@ impl Taller {
         racks.sort_by_key(|r| r.nombre.to_lowercase());
         let ruta_bandeja = campo.join("sin_asignar.json");
         let bandeja = std::fs::read(&ruta_bandeja).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
-        Taller { carpeta_switches, carpeta_racks, campo: campo.into(), precios, danados, ruta_bandeja, switches, racks, ilegibles, bandeja, vivas: vec![],
+        Taller { carpeta_switches, carpeta_racks, campo: campo.into(), precios, plan, danados, ruta_bandeja, switches, racks, ilegibles, bandeja, vivas: vec![],
                  en_curso: HashSet::new(), asignadas: HashMap::new(), elegida: None, errores: BTreeMap::new(),
                  avisar_error: false, mensajes: vec![], foco: None, ir_a: None }
     }
@@ -766,6 +770,10 @@ impl Taller {
 
     pub fn guardar_precios(&mut self) {
         self.guardar_suelto(PRECIOS, "los precios", |ruta, t| escribir_json(ruta, &t.precios));
+    }
+
+    pub fn guardar_plan(&mut self) {
+        self.guardar_suelto(PLAN, "el plan de red", |ruta, t| escribir_json(ruta, &t.plan));
     }
 
     /// Deja en el switch lo que se leyó de su configuración (reemplaza la anterior).

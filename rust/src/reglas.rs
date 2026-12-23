@@ -124,6 +124,11 @@ pub fn sin_acentos(texto: &str) -> String {
     texto.nfkd().filter(|c| c.is_ascii()).collect::<String>().to_ascii_lowercase()
 }
 
+/// Sin tildes, con las mayúsculas como están.
+pub fn sin_tildes(texto: &str) -> String {
+    texto.chars().map(|c| if c.is_uppercase() { sin_acentos(&c.to_string()).to_uppercase() } else { sin_acentos(&c.to_string()) }).collect()
+}
+
 /// `str.title()` de Python: mayúscula al principio de cada palabra (las palabras las cortan los no-letras).
 pub fn titulo(texto: &str) -> String {
     let mut salida = String::new();
