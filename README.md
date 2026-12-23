@@ -31,12 +31,20 @@ switch y por rack.
   Excel) para ponerle nombre a cada equipo.
 - **Switch:** el frente del switch con sus bocas; cada lectura se marca y se asigna a su puerto con un clic, con el
   color de su grupo.
-- **Rack:** los switches y patcheras en el gabinete, con los cables entre bocas, zoom y desplazamiento.
+- **Rack:** los equipos en el gabinete, en 3D (de frente, de atrás, de costado, todos los racks en la sala) o en 2D, con
+  los cables entre bocas. Catálogo de unos 1.000 modelos por marca (Aruba, Cisco, Ubiquiti, MikroTik, Fortinet, Dell,
+  APC…) y los que cargues, plantillas, montaje adelante y atrás, cableado automático, largo de cada cable y lista de
+  materiales. Las medidas del catálogo son aproximadas: para comprar, mirá la hoja de datos del fabricante.
+- **Corriente y calor:** qué fuente va a qué toma, con PDU verticales y dos alimentaciones; cuánto carga cada PDU y UPS, qué
+  pasa si una se cae y cuánto calor hay que sacar.
+- **Plan de red:** VLAN, direcciones de gestión, nombres por patrón y un texto de configuración por equipo como punto de
+  partida. Hay que revisarlo antes de usarlo; Linko no lo manda a ningún lado.
+- **Optimizar e instalar:** otro orden de los equipos que use menos cable, y el armado paso a paso con lo que ya se hizo.
 - **Consola:** lee la configuración del switch por el cable de consola (COM) y la carga por puerto (VLAN, modo, voz,
   descripción). Aruba CX, Cisco, HPE Comware, 1920S, Ruckus y ProCurve. No guarda el usuario ni la clave.
 - **El puerto por LLDP/CDP:** con la notebook en cualquier boca, muestra qué puerto es y su VLAN, velocidad y PoE,
   según lo que anuncia el switch.
-- **Excel:** uno por switch y uno por rack, listos para imprimir.
+- **Excel y PDF:** un Excel por switch y uno por rack, y el informe del rack en PDF. Los precios los ponés vos.
 
 ## Requisitos
 
@@ -62,7 +70,7 @@ La base de nombres se puede meter dentro del `.exe` al armarlo: `rust/build.rs` 
 
 | Dónde | Qué |
 |---|---|
-| `rust/src` | El programa: captura (`escucha.rs`, `npcap.rs`, `pcapng.rs`), análisis (`analizador.rs`, `reglas.rs`), base de nombres (`base.rs`), switches y racks (`modelo.rs`, `excel.rs`), consola (`consola.rs`, `config_switch.rs`) y la ventana (`ui/`) |
+| `rust/src` | El programa: captura (`escucha.rs`, `npcap.rs`, `pcapng.rs`), análisis (`analizador.rs`, `reglas.rs`), base de nombres (`base.rs`), switches y racks (`modelo.rs`, `catalogo.rs`, `plano.rs`, `excel.rs`), diseño del rack (`energia.rs`, `plan_red.rs`, `optimizar.rs`, `armado.rs`, `informe.rs`), consola (`consola.rs`, `config_switch.rs`) y la ventana (`ui/`) |
 | `rust/tests`, `rust/pruebas` | Las pruebas, con capturas sintéticas y una base ficticia |
 | `rust/LEEME.md` | Cómo funciona por dentro y qué verifica cada prueba |
 | `rust/DESIGN.md` | El diseño de la ventana («plano técnico») |

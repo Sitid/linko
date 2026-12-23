@@ -63,7 +63,16 @@ queda de respaldo; Cascadia Mono o Consolas para la consola. No se mete ninguna 
 - **Pestañas** (`solapa()`): solo texto; la elegida en negrita y subrayada en rojo.
 - **Recuadro** (`tarjeta()`): blanco con línea de tinta. El puerto que anunció el switch, la configuración leída y la
   terminal (negra con letra papel).
-- **Mesa del rack**: papel cuadriculado que acompaña al zoom (una línea cada 22 px como mínimo).
+- **Mesa del rack**: papel cuadriculado que acompaña al zoom (una línea cada 22 px como mínimo). En 3D es el piso, y el
+  rack lleva cotas de plano: las unidades y el fondo en mm.
+- **Paneles del rack** (`ui\rack_paneles.rs`): a la izquierda el catálogo, con una muestra del color de cada marca; a la
+  derecha la ficha, con ocho solapas en dos renglones (`ui\rack_plan.rs` tiene Energía, Red, Optimizar e Instalar).
+  Entre líneas finas, sin recuadros. En una ventana angosta se guardan solos.
+- **Corriente**: cada alimentación tiene su color (`color_corriente()`): la A en gris azulado, la B en rojo oscuro. Los cables
+  de datos y los de corriente se prenden y apagan por separado.
+- **Barras** (carga, avance del armado): verde hasta el 80 %, `AVISO` hasta el 100 %, `ERROR` pasado eso.
+- **Marcas**: en el equipo, solo el nombre escrito y una franja de color. Ni logos, ni símbolos, ni fotos de los fabricantes.
+- **Informe en PDF** (`informe.rs`): hoja A4 blanca, Helvetica, líneas finas; el color queda para los controles.
 
 ## Contraste
 
@@ -80,6 +89,6 @@ set CAPTURAS=<carpeta para las fotos>
 cargo test --lib captura -- --ignored
 ```
 
-Deja seis `.bmp`: esperando, identificado, rack, consola, ayuda y el diálogo de un puerto. Usá siempre una copia de
-los datos: la ventana guarda su configuración en esa carpeta. Píxeles sueltos en la primera fila de la foto, sobre
+Deja un `.bmp` por pantalla (esperando, identificado, rack en 2D y 3D, paneles, consola, ayuda, diálogos) y dice cuánto
+tardó cada cuadro. Usá siempre una copia de los datos: guarda su configuración y tres racks de ejemplo en esa carpeta. Píxeles sueltos en la primera fila de la foto, sobre
 algo lleno que toca el borde de arriba, son del pintado en la CPU, no de la ventana.

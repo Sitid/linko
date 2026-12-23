@@ -37,8 +37,8 @@ versiones que usan `zip 2.2` (la `zip` 9 trae un script de armado que el antivir
 |---|---|
 | `cargo test --lib` | Reglas, CSV como Python, base, analizador, pcapng, carpetas, modelo (una prueba por cada mejora) y los cortes de link |
 | `tests/diferencial.rs` | Rust contra Python: 25 capturas sintéticas y una base ficticia dan **exactamente** el mismo resultado, campo por campo. Con variables de entorno, también una captura real y la base real de `muestras` |
-| `tests/excel.rs` | Los Excel de switch, patchera y rack contra los de Python, celda por celda (texto, color, negrita, combinadas, impresión) |
-| `tests/ventana.rs` | Las pestañas Switch y Rack sin pantalla: clics, cable, Supr, arrastre, cuadro del puerto |
+| `tests/excel.rs` | Los Excel de switch, patchera y rack contra los de Python, celda por celda (texto, color, negrita, combinadas, impresión); y los racks de las plantillas, que Python no conoce: se guardan, se releen iguales y se exportan |
+| `tests/ventana.rs` | Las pestañas Switch y Rack sin pantalla: clics, cable, Supr, arrastre, cuadro del puerto; el rack en 3D, el catálogo y deshacer; enchufar, plan de red, optimizar, armado y dar vuelta un equipo |
 | `tests/captura_real.rs` | Con `CAPTURA_REAL=1`: 35 s escuchando una placa real con Npcap, sin transmitir |
 
 Los casos de `pruebas/` los genera `python rust/pruebas/generar_casos.py` con el motor Python como referencia: si se
@@ -96,6 +96,43 @@ Además: si la captura se corta (la placa deja de responder), la ventana lo avis
   + y − acercan y alejan. Al arrastrar un equipo se marca la unidad donde va a quedar; los cables cuelgan, con sombra.
 - **Varias ventanas:** «⧉ Switch en otra ventana» y «⧉ Rack en otra ventana», o la pestaña «Switch y Rack» lado a lado.
   Lo que se señala en una (equipo o puerto) se resalta en la otra; un clic en el rack lleva la vista del switch a ese equipo.
+
+## El rack en 3D y el catálogo
+
+- **Un solo modelo, dos vistas.** `plano.rs` pone todo en milímetros (dónde está cada boca, por dónde va cada cable y
+  cuánto mide). La vista 3D (`ui/rack3d.rs`), los paneles (`ui/rack_paneles.rs`) y el Excel leen de ahí.
+- **Sin motor 3D ni bibliotecas nuevas:** el rack son cajas, se ordenan de atrás hacia adelante (`en_orden`) y las pinta
+  egui. El frente de cada equipo es el mismo dibujo del 2D (`ui/dibujo.rs`), puesto en perspectiva.
+- **Catálogo** (`catalogo.rs`, `modelos.txt`): 1.021 modelos con marca, unidades, bocas, fondo, peso, consumo, fuentes y
+  potencia que entregan. Los números son **aproximados**, escritos a mano y sin controlar contra las hojas de datos. Para
+  sumar uno, una línea en `modelos.txt`, o «Modelo propio…» en la ventana (queda en los datos, no en el programa).
+- **Cables:** las bocas de servidores, NAS, grabadores y UPS van atrás. El largo a pedir es el recorrido más 10 % y 5 cm,
+  redondeado al largo que se consigue. La etiqueta (C001…) es el lugar en la lista: al sacar un cable se corren las demás.
+- **Cablear solo…** (`plano::proponer`) propone y pregunta antes. No usa puertos con algo cargado.
+- **Deshacer** (Ctrl+Z, Ctrl+Y) guarda los últimos 60 cambios del rack elegido, mientras el programa está abierto. No
+  devuelve lo que se cambió en la pestaña «Switch».
+- **Archivos:** el rack suma `altos` y `fondo`, y el equipo `modelo`, solo si hacen falta: un rack de antes se guarda
+  igual que antes. La versión Python no conoce los equipos de varias unidades: esos racks, solo con la de Rust.
+- **Excel:** tres hojas más al final (Largos, Materiales y Controles) y, si hay datos, Atrás, Corriente, VLANs, IP y Costos.
+  Las primeras siguen iguales a las de Python.
+
+## Diseñar el rack: corriente, red, orden y armado
+
+| Módulo | Qué hace | Hasta dónde llega |
+|---|---|---|
+| `energia.rs` | Qué fuente va a qué toma, carga de cada PDU y UPS, calor a sacar | La carga supone los equipos al máximo; «si queda sola» es con la otra alimentación caída |
+| `plan_red.rs` | VLAN, IP de gestión, nombres por patrón y el texto de configuración | Aruba CX, ProCurve, Cisco, Comware, Huawei, Ruckus, Junos, RouterOS y FortiOS; para lo demás, una planilla |
+| `optimizar.rs` | Otro orden de los equipos que gaste menos cable, con cinco criterios | Prueba cambios de a uno: encuentra un buen orden, no necesariamente el mejor |
+| `armado.rs` | Los pasos para instalar, en orden, con lo que ya se hizo | |
+| `informe.rs` | El PDF: el rack de frente y de atrás, equipos, controles, cables, materiales y pasos | Escrito a mano, sin bibliotecas: una más podía traer un script de armado que el antivirus borra |
+
+- **Atrás:** un equipo puede ir en los parantes de atrás, y dos cortos en la misma unidad, uno de cada lado; si se tocan
+  en el medio, los controles lo avisan. Las PDU verticales van paradas a los costados y no ocupan unidades.
+- **La configuración generada es un punto de partida.** No lleva claves ni políticas de firewall, los nombres de las
+  interfaces salen de una regla por modelo y **nunca se probó en un equipo**. Linko no la manda a ningún lado. La prueba
+  `lo_generado_se_lee_igual` revisa que el lector de configuraciones de Linko entienda lo mismo que se quiso escribir.
+- **Precios:** no viene ninguno; los pone quien lo usa, en la moneda que elija, y el total dice cuántos faltan.
+- **Archivos:** `precios.json`, `plan_red.json` y `modelos.json` (los propios) quedan al lado de `switches` y `racks`.
 
 ## Diferencias con la versión Python
 
