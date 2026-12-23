@@ -1209,7 +1209,7 @@ impl Ventana {
                         *cerrar = true;
                     }
                     None => {
-                        if self.taller.rack(&rack).and_then(Rack::libre).is_none() {
+                        if self.taller.rack(&rack).and_then(|r| r.libre(1, false)).is_none() {
                             error = Some("El rack está lleno: agrandalo con «Unidades».".into());
                             return;
                         }

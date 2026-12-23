@@ -13,7 +13,7 @@ use crate::analizador::Resultado;
 use crate::reglas::{self, *};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 pub const GRIS: u32 = 0xA6A6A6;
@@ -32,8 +32,18 @@ pub const GRUPOS: [(&str, u32); 9] = [
 pub const UPLINK: &str = "Uplink / crítico";
 pub const SWITCH_T: &str = "switch";
 pub const PATCHERA: &str = "patchera";
+// lo demás que va en un rack (los que salen del catálogo)
+pub const FIREWALL: &str = "firewall";
+pub const SERVIDOR_T: &str = "servidor";
+pub const ALMACENAMIENTO: &str = "almacenamiento";
+pub const GRABADOR: &str = "grabador";
+pub const UPS_T: &str = "ups";
+pub const PDU: &str = "pdu";
+pub const ORGANIZADOR: &str = "organizador";
+pub const BANDEJA: &str = "bandeja";
+pub const CIEGA: &str = "ciega";
 pub const MAX_COBRE: u32 = 96;
-pub const MAX_SFP: u32 = 16;
+pub const MAX_SFP: u32 = 64;
 pub const TOMAS_POR_FILA: u32 = 24;
 pub const MAX_TOMAS: u32 = 48;
 pub const MAX_UNIDADES: u32 = 48;
@@ -206,6 +216,8 @@ pub struct Switch {
     pub id: String,
     pub cobre: u32,
     pub sfp: u32,
+    /// marca y modelo del catálogo («Aruba CX 6200F 48G PoE4»); vacío: un equipo genérico de una unidad
+    pub modelo: String,
     pub puertos: BTreeMap<i32, Ficha>,
     /// lo que dice la configuración del switch de cada puerto (leída por consola o de un archivo)
     pub config: BTreeMap<i32, ConfigPuerto>,
@@ -271,6 +283,8 @@ struct SwitchJson {
     id: Option<String>,
     cobre: u32,
     sfp: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    modelo: String,
     #[serde(default)]
     puertos: BTreeMap<String, Ficha>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -283,12 +297,51 @@ struct SwitchJson {
 
 impl Switch {
     pub fn nuevo(nombre: &str, cobre: u32, sfp: u32, tipo: &str) -> Switch {
-        Switch { nombre: nombre.into(), tipo: tipo.into(), id: id_nuevo(), cobre, sfp, puertos: BTreeMap::new(),
+        Switch { nombre: nombre.into(), tipo: tipo.into(), id: id_nuevo(), cobre, sfp, modelo: String::new(), puertos: BTreeMap::new(),
                  config: BTreeMap::new(), vlans: BTreeMap::new(), config_leida: String::new() }
     }
 
     pub fn es_patchera(&self) -> bool {
         self.tipo == PATCHERA
+    }
+
+    /// Los que se enlazan entre sí: un cable entre dos de estos es un uplink.
+    pub fn es_red(&self) -> bool {
+        self.tipo == SWITCH_T || self.tipo == FIREWALL
+    }
+
+    /// Los que tienen las bocas en la cara de atrás.
+    pub fn bocas_atras(&self) -> bool {
+        [SERVIDOR_T, ALMACENAMIENTO, GRABADOR, UPS_T].contains(&self.tipo.as_str())
+    }
+
+    /// Una tapa, un organizador, una bandeja…: no tiene dónde enchufar un cable de red.
+    pub fn sin_bocas(&self) -> bool {
+        self.cobre + self.sfp == 0
+    }
+
+    pub fn del_catalogo(&self) -> Option<&'static crate::catalogo::Modelo> {
+        crate::catalogo::buscar(&self.modelo)
+    }
+
+    /// Cuántas unidades ocupa.
+    pub fn alto(&self) -> u32 {
+        self.del_catalogo().map_or(1, |m| m.u.max(1))
+    }
+
+    /// Una PDU que va parada al costado, sin ocupar unidades.
+    pub fn vertical(&self) -> bool {
+        self.del_catalogo().is_some_and(|m| m.u == 0)
+    }
+
+    /// Cuántas entradas de corriente tiene. Sin modelo, una.
+    pub fn fuentes(&self) -> u32 {
+        self.del_catalogo().map_or(!self.es_patchera() as u32, |m| m.fuentes)
+    }
+
+    /// Cuántas tomas de corriente ofrece (PDU y UPS).
+    pub fn tomas(&self) -> u32 {
+        self.del_catalogo().map_or(0, |m| m.tomas)
     }
 
     pub fn ids(&self) -> Vec<i32> {
@@ -315,7 +368,7 @@ impl Switch {
 
     pub fn admite(&self, cobre: u32, sfp: u32) -> bool {
         if self.es_patchera() { (1..=MAX_TOMAS).contains(&cobre) && sfp == 0 }
-        else { (1..=MAX_COBRE).contains(&cobre) && sfp <= MAX_SFP }
+        else { cobre + sfp > 0 && cobre <= MAX_COBRE && sfp <= MAX_SFP }
     }
 
     pub fn existe(&self, p: i32) -> bool {
@@ -348,7 +401,7 @@ impl Switch {
 
     pub fn guardar(&self, carpeta: &Path) -> std::io::Result<()> {
         let json = SwitchJson { nombre: self.nombre.clone(), tipo: Some(self.tipo.clone()), id: Some(self.id.clone()),
-                                cobre: self.cobre, sfp: self.sfp,
+                                cobre: self.cobre, sfp: self.sfp, modelo: self.modelo.clone(),
                                 puertos: self.puertos.iter().map(|(p, f)| (p.to_string(), f.clone())).collect(),
                                 config: self.config.iter().map(|(p, c)| (p.to_string(), c.clone())).collect(),
                                 vlans: self.vlans.iter().map(|(v, n)| (v.to_string(), n.clone())).collect(),
@@ -364,7 +417,7 @@ impl Switch {
         }
         // los de la versión 1.4 no traían id: vale su nombre
         let id = d.id.filter(|i| !i.is_empty()).unwrap_or_else(|| d.nombre.clone());
-        Ok(Switch { tipo: d.tipo.unwrap_or_else(|| SWITCH_T.into()), id, nombre: d.nombre, cobre: d.cobre, sfp: d.sfp, puertos,
+        Ok(Switch { tipo: d.tipo.unwrap_or_else(|| SWITCH_T.into()), id, nombre: d.nombre, cobre: d.cobre, sfp: d.sfp, modelo: d.modelo, puertos,
                    config: d.config.into_iter().filter_map(|(p, c)| Some((p.parse().ok()?, c))).collect(),
                    vlans: d.vlans.into_iter().filter_map(|(v, n)| Some((v.parse().ok()?, n))).collect(), config_leida: d.config_leida })
     }
@@ -390,6 +443,16 @@ impl Cable {
     }
 }
 
+/// Un cable de corriente: (equipo, su fuente, PDU o UPS, la toma), con la fuente y la toma desde 1.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Enchufe(pub String, pub u32, pub String, pub u32);
+
+impl Enchufe {
+    pub fn de_equipo(&self, id: &str) -> bool {
+        self.0 == id || self.2 == id
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Rack {
     pub nombre: String,
@@ -397,16 +460,78 @@ pub struct Rack {
     /// id del equipo -> unidad que ocupa (la 1 es la de arriba)
     pub equipos: BTreeMap<String, u32>,
     pub cables: Vec<Cable>,
+    /// id del equipo -> cuántas unidades ocupa, solo los de más de una. Va acá y no solo en el catálogo para que un
+    /// equipo cuyo archivo no se pudo leer conserve su lugar.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub altos: BTreeMap<String, u32>,
+    /// profundidad del gabinete, en mm
+    #[serde(default = "fondo_comun", skip_serializing_if = "es_fondo_comun")]
+    pub fondo: u32,
+    /// los que van en los parantes de atrás, con el frente hacia atrás
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub atras: BTreeSet<String>,
+    /// PDU paradas al costado, atrás: id -> lado, mirando de frente (-1 izquierda, 1 derecha)
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub verticales: BTreeMap<String, i8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub energia: Vec<Enchufe>,
+    /// los pasos del armado que ya se hicieron
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub hecho: BTreeSet<String>,
+}
+
+pub const FONDO_COMUN: u32 = 800;
+
+fn fondo_comun() -> u32 {
+    FONDO_COMUN
+}
+
+fn es_fondo_comun(f: &u32) -> bool {
+    *f == FONDO_COMUN
 }
 
 impl Rack {
     pub fn nuevo(nombre: &str) -> Rack {
-        Rack { nombre: nombre.into(), unidades: 12, equipos: BTreeMap::new(), cables: vec![] }
+        Rack { nombre: nombre.into(), unidades: 12, equipos: BTreeMap::new(), cables: vec![], altos: BTreeMap::new(), fondo: FONDO_COMUN,
+               atras: BTreeSet::new(), verticales: BTreeMap::new(), energia: vec![], hecho: BTreeSet::new() }
     }
 
-    /// La primera unidad sin equipo, o None si el rack está lleno.
-    pub fn libre(&self) -> Option<u32> {
-        (1..=self.unidades).find(|u| !self.equipos.values().any(|x| x == u))
+    pub fn alto(&self, id: &str) -> u32 {
+        self.altos.get(id).copied().unwrap_or(1).max(1)
+    }
+
+    /// Todo lo que hay: lo que ocupa unidades y las PDU verticales.
+    pub fn ids(&self) -> impl Iterator<Item = &String> {
+        self.equipos.keys().chain(self.verticales.keys())
+    }
+
+    pub fn tiene(&self, id: &str) -> bool {
+        self.equipos.contains_key(id) || self.verticales.contains_key(id)
+    }
+
+    /// El equipo que ocupa esa unidad en esa cara (el de más de una, en cualquiera de las suyas). Uno adelante y otro
+    /// atrás pueden compartir la unidad; si se tocan por la profundidad lo dicen los controles.
+    pub fn en_cara(&self, u: u32, atras: bool) -> Option<&str> {
+        self.equipos.iter().find(|(id, desde)| self.atras.contains(*id) == atras && (**desde..**desde + self.alto(id)).contains(&u)).map(|(id, _)| id.as_str())
+    }
+
+    /// Si en esa cara entran `alto` unidades desde la `u`, sin contar lo que ocupa `menos`.
+    pub fn entra(&self, u: u32, alto: u32, atras: bool, menos: Option<&str>) -> bool {
+        u >= 1 && u + alto - 1 <= self.unidades && (u..u + alto).all(|x| self.en_cara(x, atras).is_none_or(|id| Some(id) == menos))
+    }
+
+    /// La primera unidad desde donde entran `alto` seguidas en esa cara, o None si no hay lugar.
+    pub fn libre(&self, alto: u32, atras: bool) -> Option<u32> {
+        (1..=self.unidades).find(|u| self.entra(*u, alto, atras, None))
+    }
+
+    /// El costado donde entra otra PDU vertical.
+    pub fn lado_libre(&self) -> Option<i8> {
+        [-1, 1].into_iter().find(|l| !self.verticales.values().any(|x| x == l))
+    }
+
+    pub fn enchufe_de(&self, equipo: &str, fuente: u32) -> Option<&Enchufe> {
+        self.energia.iter().find(|e| e.0 == equipo && e.1 == fuente)
     }
 
     pub fn cable_en(&self, equipo: &str, puerto: i32) -> Option<usize> {
@@ -436,9 +561,9 @@ impl Rack {
     }
 }
 
-/// Un cable entre dos switches es un uplink: cada puerto libre queda cargado con el nombre del otro switch.
+/// Un cable entre dos switches (o un switch y un firewall) es un uplink: cada puerto libre queda cargado con el nombre del otro switch.
 pub fn marcar_uplink(a: &mut Switch, pa: i32, b: &Switch) {
-    if a.tipo == SWITCH_T && b.tipo == SWITCH_T && !a.puertos.contains_key(&pa) {
+    if a.es_red() && b.es_red() && !a.puertos.contains_key(&pa) {
         a.puertos.insert(pa, Ficha { clave: format!("E{}", id_nuevo()), grupo: UPLINK.into(), nombre: String::new(),
                                      tipo: SWITCH.into(), fecha: crate::red::hora_local("%Y-%m-%d %H:%M"), manual: true,
                                      enlace: true, ..Default::default() });
@@ -454,6 +579,17 @@ pub fn desmarcar_uplink(sw: &mut Switch, p: i32) -> bool {
     false
 }
 
+/// El color del cable que va a un servidor, un NAS, un grabador o una UPS, aunque su boca no tenga nada cargado.
+pub fn color_de_equipo(tipo: &str) -> Option<u32> {
+    let grupo = match tipo {
+        SERVIDOR_T | ALMACENAMIENTO => grupo_de(SERVIDOR),
+        GRABADOR => grupo_de(NVR),
+        UPS_T => grupo_de(UPS),
+        _ => return None,
+    };
+    Some(color_grupo(grupo))
+}
+
 /// (texto, color) de un puerto en el rack: lo que tiene cargado; si está libre pero tiene cable, a dónde va y el
 /// color de lo que hay en esa punta. Libre y sin cable: ("", None).
 pub fn lo_que_hay(rack: &Rack, por_id: &HashMap<String, &Switch>, sw: &Switch, p: i32) -> (String, Option<u32>) {
@@ -462,7 +598,7 @@ pub fn lo_que_hay(rack: &Rack, por_id: &HashMap<String, &Switch>, sw: &Switch, p
     }
     if let Some((otro, q)) = rack.otra_punta(&sw.id, p) {
         if let Some(o) = por_id.get(&otro) {
-            return (format!("→ {} {}", o.nombre, o.numero(q)), o.puertos.get(&q).map(color_de));
+            return (format!("→ {} {}", o.nombre, o.numero(q)), o.puertos.get(&q).map(color_de).or(color_de_equipo(&o.tipo)));
         }
         return ("→ (equipo que no se pudo leer)".into(), None);
     }
@@ -476,6 +612,12 @@ pub fn lo_que_hay(rack: &Rack, por_id: &HashMap<String, &Switch>, sw: &Switch, p
 pub struct Taller {
     pub carpeta_switches: PathBuf,
     pub carpeta_racks: PathBuf,
+    /// la carpeta de la base: ahí van también los modelos propios y los precios
+    pub campo: PathBuf,
+    /// lo que cuesta cada cosa de «Materiales», cargado por el usuario
+    pub precios: Precios,
+    /// archivos dañados al abrir: no se los pisa
+    danados: Vec<&'static str>,
     ruta_bandeja: PathBuf,
     pub switches: Vec<Switch>,
     pub racks: Vec<Rack>,
@@ -502,6 +644,46 @@ pub struct Taller {
     pub ir_a: Option<String>,
 }
 
+/// Precios de los materiales: qué -> cuánto cada uno. Los pone el usuario; el programa no trae ninguno.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Precios {
+    pub moneda: String,
+    pub cada_uno: BTreeMap<String, f64>,
+}
+
+impl Default for Precios {
+    fn default() -> Precios {
+        Precios { moneda: "USD".into(), cada_uno: BTreeMap::new() }
+    }
+}
+
+impl Precios {
+    /// (lo que suma la lista, cuántos renglones no tienen precio)
+    pub fn total(&self, materiales: &[(String, String, u32)]) -> (f64, usize) {
+        let precio = |que: &str| self.cada_uno.get(que).filter(|p| **p > 0.0);
+        (materiales.iter().filter_map(|(_, que, n)| precio(que).map(|p| p * *n as f64)).sum(), materiales.iter().filter(|(_, que, _)| precio(que).is_none()).count())
+    }
+
+    /// «USD 1.234,50»
+    pub fn plata(&self, x: f64) -> String {
+        let centavos = (x * 100.0).round() as i64;
+        let entero = (centavos / 100).to_string();
+        let miles: Vec<&str> = (0..entero.len()).rev().step_by(3).map(|fin| &entero[fin.saturating_sub(2)..=fin]).collect();
+        format!("{} {},{:02}", self.moneda, miles.into_iter().rev().collect::<Vec<_>>().join("."), centavos % 100)
+    }
+}
+
+const PRECIOS: &str = "precios.json";
+
+/// Lo guardado en ese archivo; si no está, lo de fábrica; si no se puede leer, también, y el error.
+fn leer_o_comun<T: Default + for<'a> Deserialize<'a>>(ruta: &Path) -> (T, Option<String>) {
+    match std::fs::read(ruta) {
+        Ok(d) => match serde_json::from_slice(&d) { Ok(x) => (x, None), Err(e) => (T::default(), Some(e.to_string())) },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (T::default(), None),
+        Err(e) => (T::default(), Some(e.to_string())),
+    }
+}
+
 impl Taller {
     pub fn cargar(campo: &Path) -> Taller {
         let carpeta_switches = campo.join("switches");
@@ -514,6 +696,16 @@ impl Taller {
                 Err(e) => ilegibles.push(format!("{}: {e}", ruta.display())),
             }
         }
+        if let Err(e) = crate::catalogo::cargar_propios(campo) {
+            ilegibles.push(e);
+        }
+        let mut danados = Vec::new();
+        let mut anotar = |archivo: &'static str, e: Option<String>| if let Some(e) = e {
+            danados.push(archivo);
+            ilegibles.push(format!("{archivo}: {e}"));
+        };
+        let (precios, e) = leer_o_comun(&campo.join(PRECIOS));
+        anotar(PRECIOS, e);
         let mut racks = Vec::new();
         for ruta in jsons(&carpeta_racks) {
             match Rack::cargar(&ruta) {
@@ -525,7 +717,7 @@ impl Taller {
         racks.sort_by_key(|r| r.nombre.to_lowercase());
         let ruta_bandeja = campo.join("sin_asignar.json");
         let bandeja = std::fs::read(&ruta_bandeja).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
-        Taller { carpeta_switches, carpeta_racks, ruta_bandeja, switches, racks, ilegibles, bandeja, vivas: vec![],
+        Taller { carpeta_switches, carpeta_racks, campo: campo.into(), precios, danados, ruta_bandeja, switches, racks, ilegibles, bandeja, vivas: vec![],
                  en_curso: HashSet::new(), asignadas: HashMap::new(), elegida: None, errores: BTreeMap::new(),
                  avisar_error: false, mensajes: vec![], foco: None, ir_a: None }
     }
@@ -561,6 +753,19 @@ impl Taller {
         let Some(rack) = self.rack(nombre) else { return };
         let r = rack.guardar(&self.carpeta_racks);
         self.registrar(format!("el rack «{nombre}»"), r);
+    }
+
+    fn guardar_suelto(&mut self, archivo: &'static str, que: &str, r: impl FnOnce(&Path, &Taller) -> std::io::Result<()>) {
+        let r = if self.danados.contains(&archivo) {
+            Err(std::io::Error::other(format!("{archivo} está dañado y no lo piso: corregilo o cambiale el nombre, y volvé a abrir el programa")))
+        } else {
+            r(&self.campo.join(archivo), self)
+        };
+        self.registrar(que.into(), r);
+    }
+
+    pub fn guardar_precios(&mut self) {
+        self.guardar_suelto(PRECIOS, "los precios", |ruta, t| escribir_json(ruta, &t.precios));
     }
 
     /// Deja en el switch lo que se leyó de su configuración (reemplaza la anterior).
@@ -647,7 +852,7 @@ impl Taller {
     }
 
     pub fn en_que_rack(&self, id: &str) -> Option<&str> {
-        self.racks.iter().find(|r| r.equipos.contains_key(id)).map(|r| r.nombre.as_str())
+        self.racks.iter().find(|r| r.tiene(id)).map(|r| r.nombre.as_str())
     }
 
     /// Que no haya otro equipo (o rack, según `racks`) con un nombre que da el mismo archivo.
@@ -911,7 +1116,7 @@ impl Taller {
     /// Cambia las unidades. No achica por debajo del equipo más bajo: devuelve esa unidad como error.
     pub fn cambiar_unidades(&mut self, rack: &str, unidades: u32) -> Result<(), u32> {
         let Some(r) = self.rack_mut(rack) else { return Ok(()) };
-        let ultima = r.equipos.values().copied().max().unwrap_or(0);
+        let ultima = r.equipos.iter().map(|(id, u)| u + r.alto(id) - 1).max().unwrap_or(0);
         if unidades < ultima {
             return Err(ultima);
         }
@@ -920,24 +1125,177 @@ impl Taller {
         Ok(())
     }
 
-    /// Pone el equipo en la primera unidad libre. Devuelve si entró.
+    pub fn cambiar_fondo(&mut self, rack: &str, fondo: u32) {
+        if let Some(r) = self.rack_mut(rack) {
+            r.fondo = fondo;
+            self.guardar_rack(rack);
+        }
+    }
+
+    /// Pone el equipo adelante, en la primera unidad libre. Devuelve si entró.
     pub fn agregar(&mut self, rack: &str, id: &str) -> bool {
+        self.agregar_en(rack, id, None, false)
+    }
+
+    /// Pone el equipo en esa unidad y esa cara; si ahí no entra (o no se eligió), en la primera donde entre. Una PDU
+    /// vertical va al costado que esté libre. Devuelve si entró.
+    pub fn agregar_en(&mut self, rack: &str, id: &str, unidad: Option<u32>, atras: bool) -> bool {
+        let (alto, vertical) = self.switch(id).map_or((1, false), |s| (s.alto(), s.vertical()));
         let Some(r) = self.rack_mut(rack) else { return false };
-        let Some(u) = r.libre() else { return false };
-        r.equipos.insert(id.into(), u);
+        if vertical {
+            let Some(lado) = r.lado_libre() else { return false };
+            r.verticales.insert(id.into(), lado);
+        } else {
+            let Some(u) = unidad.filter(|u| r.entra(*u, alto, atras, None)).or_else(|| r.libre(alto, atras)) else { return false };
+            r.equipos.insert(id.into(), u);
+            if alto > 1 {
+                r.altos.insert(id.into(), alto);
+            }
+            if atras {
+                r.atras.insert(id.into());
+            }
+        }
         self.guardar_rack(rack);
         true
     }
 
-    /// Lleva el equipo a esa unidad; si hay otro, cambian de lugar. Devuelve el id del otro.
+    /// Crea un equipo del catálogo, con un nombre según su tipo («SW-01»), y lo pone adelante. None: no hay lugar.
+    pub fn agregar_modelo(&mut self, rack: &str, m: &crate::catalogo::Modelo, unidad: Option<u32>) -> Option<String> {
+        self.agregar_modelo_en(rack, m, unidad, false)
+    }
+
+    pub fn agregar_modelo_en(&mut self, rack: &str, m: &crate::catalogo::Modelo, unidad: Option<u32>, atras: bool) -> Option<String> {
+        let r = self.rack(rack)?;
+        if m.u == 0 { r.lado_libre()?; } else { r.libre(m.u, atras)?; }
+        let nombre = (1..).map(|n| format!("{}-{n:02}", crate::catalogo::sigla(m.tipo))).find(|n| self.nombre_libre(n, false))?;
+        let mut sw = Switch::nuevo(&nombre, m.cobre, m.sfp, m.tipo);
+        sw.modelo = m.clave();
+        let id = sw.id.clone();
+        self.switches.push(sw);
+        self.switches.sort_by_key(|s| s.nombre.to_lowercase());
+        self.guardar_switch(&id);
+        self.agregar_en(rack, &id, unidad, atras);
+        Some(id)
+    }
+
+    /// Lo pasa a la otra cara del rack (o al otro costado, si es una PDU vertical), con sus cables. Falso si no entra.
+    pub fn dar_vuelta(&mut self, rack: &str, id: &str) -> bool {
+        let Some(r) = self.rack_mut(rack) else { return false };
+        if let Some(lado) = r.verticales.get(id).map(|l| -l) {
+            // si del otro lado hay una, cambian
+            for l in r.verticales.values_mut().filter(|l| **l == lado) {
+                *l = -lado;
+            }
+            r.verticales.insert(id.into(), lado);
+        } else {
+            let (Some(u), alto, atras) = (r.equipos.get(id).copied(), r.alto(id), !r.atras.contains(id)) else { return false };
+            let Some(u) = Some(u).filter(|u| r.entra(*u, alto, atras, None)).or_else(|| r.libre(alto, atras)) else { return false };
+            r.equipos.insert(id.into(), u);
+            if atras { r.atras.insert(id.into()); } else { r.atras.remove(id); }
+        }
+        self.guardar_rack(rack);
+        true
+    }
+
+    /// Lleva varios equipos a la vez, cada uno a su unidad. Si alguno no entra no mueve nada.
+    pub fn acomodar(&mut self, rack: &str, lugares: &BTreeMap<String, u32>) -> bool {
+        let Some(r) = self.rack_mut(rack) else { return false };
+        let mut nuevo = r.clone();
+        nuevo.equipos.retain(|id, _| !lugares.contains_key(id));
+        for (id, u) in lugares.iter().filter(|(id, _)| r.equipos.contains_key(*id)) {
+            if !nuevo.entra(*u, nuevo.alto(id), nuevo.atras.contains(id), None) {
+                return false;
+            }
+            nuevo.equipos.insert(id.clone(), *u);
+        }
+        *r = nuevo;
+        self.guardar_rack(rack);
+        true
+    }
+
+    /// Conecta cables de corriente. Se saltea el que use una fuente o una toma ocupada, o que no exista. Devuelve cuántos.
+    pub fn enchufar(&mut self, rack: &str, nuevos: &[Enchufe]) -> usize {
+        let existe = |t: &Taller, e: &Enchufe| t.switch(&e.0).is_some_and(|s| (1..=s.fuentes()).contains(&e.1))
+            && t.switch(&e.2).is_some_and(|s| (1..=s.tomas()).contains(&e.3)) && e.0 != e.2;
+        let sirven: Vec<Enchufe> = nuevos.iter().filter(|e| existe(self, e)).cloned().collect();
+        let Some(r) = self.rack_mut(rack) else { return 0 };
+        let antes = r.energia.len();
+        for e in sirven {
+            let ocupado = r.energia.iter().any(|x| (&x.0, x.1) == (&e.0, e.1) || (&x.2, x.3) == (&e.2, e.3));
+            if !ocupado && r.tiene(&e.0) && r.tiene(&e.2) {
+                r.energia.push(e);
+            }
+        }
+        let n = r.energia.len() - antes;
+        if n > 0 {
+            self.guardar_rack(rack);
+        }
+        n
+    }
+
+    pub fn desenchufar(&mut self, rack: &str, equipo: &str, fuente: u32) {
+        let Some(r) = self.rack_mut(rack) else { return };
+        r.energia.retain(|e| (e.0.as_str(), e.1) != (equipo, fuente));
+        self.guardar_rack(rack);
+    }
+
+    /// Tilda (o destilda) un paso del armado.
+    pub fn marcar_hecho(&mut self, rack: &str, paso: &str, hecho: bool) {
+        let Some(r) = self.rack_mut(rack) else { return };
+        if hecho { r.hecho.insert(paso.into()); } else { r.hecho.remove(paso); }
+        self.guardar_rack(rack);
+    }
+
+    /// Dice qué modelo del catálogo es un equipo ya cargado (vacío: genérico). Sus puertos y lo que tienen no cambian.
+    /// Falso si el modelo es más alto y no entra donde está.
+    pub fn poner_modelo(&mut self, id: &str, modelo: &str) -> bool {
+        let (m, sin_fuentes) = (crate::catalogo::buscar(modelo), self.switch(id).is_some_and(|s| s.es_patchera()));
+        let (alto, vertical) = m.map_or((1, false), |m| (m.u.max(1), m.u == 0));
+        let (fuentes, tomas) = m.map_or((!sin_fuentes as u32, 0), |m| (m.fuentes, m.tomas));
+        if let Some(nombre) = self.en_que_rack(id).map(str::to_string) {
+            let Some(r) = self.rack_mut(&nombre) else { return false };
+            if vertical != r.verticales.contains_key(id) {
+                return false; // parada y acostada no van en el mismo lugar
+            }
+            if let Some(u) = r.equipos.get(id) {
+                if !r.entra(*u, alto, r.atras.contains(id), Some(id)) {
+                    return false;
+                }
+                if alto > 1 { r.altos.insert(id.into(), alto); } else { r.altos.remove(id); }
+            }
+            r.energia.retain(|e| !(e.0 == id && e.1 > fuentes || e.2 == id && e.3 > tomas));
+            self.guardar_rack(&nombre);
+        }
+        if let Some(sw) = self.switch_mut(id) {
+            sw.modelo = modelo.into();
+        }
+        self.guardar_switch(id);
+        true
+    }
+
+    /// Lleva el equipo a esa unidad. Si ahí hay otro, cambian de lugar cuando entran los dos; si no, no se mueve nada.
+    /// Devuelve el id del otro.
     pub fn mover(&mut self, rack: &str, id: &str, unidad: u32) -> Option<String> {
         let r = self.rack_mut(rack)?;
-        let antes = *r.equipos.get(id)?;
-        let unidad = unidad.clamp(1, r.unidades);
-        let otro = r.equipos.iter().find(|(i, u)| **u == unidad && *i != id).map(|(i, _)| i.clone());
+        let (antes, alto, atras) = (*r.equipos.get(id)?, r.alto(id), r.atras.contains(id));
+        let unidad = unidad.clamp(1, (r.unidades + 1).saturating_sub(alto).max(1));
+        let mut otros: Vec<String> = (unidad..unidad + alto).filter_map(|u| r.en_cara(u, atras)).filter(|o| *o != id).map(str::to_string).collect();
+        otros.dedup();
+        if otros.len() > 1 {
+            return None;
+        }
+        let otro = otros.pop();
         r.equipos.insert(id.into(), unidad);
         if let Some(o) = &otro {
-            r.equipos.insert(o.clone(), antes);
+            // el otro va donde estaba este, del lado que quedó libre
+            let (alto_otro, lugar) = (r.alto(o), r.equipos[o]);
+            r.equipos.remove(o);
+            let Some(u) = [antes, (antes + alto).saturating_sub(alto_otro)].into_iter().find(|u| r.entra(*u, alto_otro, atras, None)) else {
+                r.equipos.insert(o.clone(), lugar);
+                r.equipos.insert(id.into(), antes);
+                return None;
+            };
+            r.equipos.insert(o.clone(), u);
         }
         self.guardar_rack(rack);
         otro
@@ -952,6 +1310,10 @@ impl Taller {
         }
         if let Some(r) = self.rack_mut(rack) {
             r.equipos.remove(id);
+            r.altos.remove(id);
+            r.atras.remove(id);
+            r.verticales.remove(id);
+            r.energia.retain(|e| !e.de_equipo(id));
         }
         self.guardar_rack(rack);
     }
@@ -965,18 +1327,61 @@ impl Taller {
         if r.cable_en(a.0, a.1).is_some() || r.cable_en(b.0, b.1).is_some() {
             return Err("ese puerto ya tiene un cable: quitalo primero");
         }
-        self.rack_mut(rack).unwrap().cables.push(Cable(a.0.into(), a.1, b.0.into(), b.1));
-        for ((x, px), (y, _)) in [(a, b), (b, a)] {
-            let Some(otro) = self.switch(y).cloned() else { continue };
-            if let Some(sw) = self.switch_mut(x) {
-                marcar_uplink(sw, px, &otro);
+        self.conectar_varios(rack, &[Cable(a.0.into(), a.1, b.0.into(), b.1)]);
+        Ok(())
+    }
+
+    /// Tiende varios cables y guarda una sola vez. Se saltea el que toque un puerto que ya tiene cable. Devuelve cuántos.
+    pub fn conectar_varios(&mut self, rack: &str, cables: &[Cable]) -> usize {
+        let mut tocados = std::collections::BTreeSet::new();
+        let mut tendidos = 0;
+        for c in cables {
+            let Some(r) = self.rack_mut(rack) else { return 0 };
+            if r.cable_en(&c.0, c.1).is_some() || r.cable_en(&c.2, c.3).is_some() || (&c.0, c.1) == (&c.2, c.3) {
+                continue;
+            }
+            r.cables.push(c.clone());
+            tendidos += 1;
+            for ((x, px), y) in [((&c.0, c.1), &c.2), ((&c.2, c.3), &c.0)] {
+                let Some(otro) = self.switch(y).cloned() else { continue };
+                if let Some(sw) = self.switch_mut(x) {
+                    marcar_uplink(sw, px, &otro);
+                }
+                tocados.insert(x.clone());
             }
         }
         self.sincronizar_uplinks();
         self.guardar_rack(rack);
-        self.guardar_switch(a.0);
-        self.guardar_switch(b.0);
-        Ok(())
+        for id in tocados {
+            self.guardar_switch(&id);
+        }
+        tendidos
+    }
+
+    /// Deja el rack como estaba (deshacer y rehacer): lugares, unidades y cables. Los equipos que ya no existen no
+    /// vuelven, y lo cargado en los puertos no se toca, salvo los uplinks que pone solo cada cable.
+    pub fn restaurar_rack(&mut self, como: &Rack) {
+        let nombre = como.nombre.clone();
+        let Some(r) = self.rack(&nombre) else { return };
+        let sobran: Vec<usize> = (0..r.cables.len()).rev().filter(|i| !como.cables.contains(&r.cables[*i])).collect();
+        for i in sobran {
+            self.quitar_cable(&nombre, i);
+        }
+        let sigue = |id: &&String| self.en_que_rack(id).is_some_and(|r| r == nombre) || (self.switch(id).is_some() && self.en_que_rack(id).is_none());
+        let equipos: BTreeMap<String, u32> = como.equipos.iter().filter(|(id, _)| sigue(id)).map(|(id, u)| (id.clone(), *u)).collect();
+        let verticales: BTreeMap<String, i8> = como.verticales.iter().filter(|(id, _)| sigue(id)).map(|(id, l)| (id.clone(), *l)).collect();
+        let faltan: Vec<Cable> = como.cables.iter().filter(|c| equipos.contains_key(&c.0) && equipos.contains_key(&c.2)).cloned().collect();
+        if let Some(r) = self.rack_mut(&nombre) {
+            r.altos = como.altos.iter().filter(|(id, _)| equipos.contains_key(*id)).map(|(id, a)| (id.clone(), *a)).collect();
+            r.atras = como.atras.iter().filter(|id| equipos.contains_key(*id)).cloned().collect();
+            r.energia = como.energia.iter().filter(|e| [&e.0, &e.2].iter().all(|id| equipos.contains_key(*id) || verticales.contains_key(*id))).cloned().collect();
+            r.equipos = equipos;
+            r.verticales = verticales;
+            r.hecho = como.hecho.clone();
+            r.unidades = como.unidades;
+            r.fondo = como.fondo;
+        }
+        self.conectar_varios(&nombre, &faltan);
     }
 
     pub fn quitar_cable(&mut self, rack: &str, indice: usize) {
@@ -1259,5 +1664,79 @@ mod pruebas {
         assert_eq!(archivo(r#"Rack / "1". "#), "Rack _ _1_.json");
         assert_eq!(texto_sobre(0xFFD966), 0x000000);
         assert_eq!(texto_sobre(0x7030A0), 0xFFFFFF);
+    }
+
+    #[test]
+    fn precios_y_totales() {
+        let p = Precios { cada_uno: BTreeMap::from([("Patchera".to_string(), 1234.5), ("Otro".to_string(), 0.0)]), ..Default::default() };
+        let m = |que: &str, n| ("x".to_string(), que.to_string(), n);
+        assert_eq!(p.total(&[m("Patchera", 2), m("Otro", 1), m("Nada", 3)]), (2469.0, 2));
+        assert_eq!([0.0, 7.25, 1234.5, 1234567.0].map(|x| p.plata(x)), ["USD 0,00", "USD 7,25", "USD 1.234,50", "USD 1.234.567,00"]);
+        // un archivo dañado no se pisa
+        let c = carpeta("precios");
+        std::fs::write(c.join(PRECIOS), "{roto").unwrap();
+        let mut t = Taller::cargar(&c);
+        assert_eq!(t.ilegibles.len(), 1);
+        t.guardar_precios();
+        assert!(t.error_guardado().is_some() && std::fs::read_to_string(c.join(PRECIOS)).unwrap() == "{roto");
+    }
+
+    #[test]
+    fn equipos_de_varias_unidades() {
+        let c = carpeta("altos");
+        let mut t = Taller::cargar(&c);
+        t.crear_rack("R");
+        let modelo = |clave: &str| crate::catalogo::buscar(clave).unwrap();
+        let srv = t.agregar_modelo("R", modelo("Genérico Servidor 2U"), Some(4)).unwrap();
+        let sw = t.agregar_modelo("R", modelo("Aruba CX 6200F 48G PoE4"), None).unwrap();
+        let ups = t.agregar_modelo("R", modelo("Genérico UPS 2U"), Some(5)).unwrap();
+        assert_eq!((t.switch(&srv).unwrap().nombre.as_str(), t.switch(&sw).unwrap().nombre.as_str()), ("SRV-01", "SW-01"));
+        let r = t.rack("R").unwrap();
+        assert_eq!((r.equipos[&srv], r.equipos[&sw], r.equipos[&ups]), (4, 1, 2), "la UPS no entraba en la 5: va a la primera libre");
+        assert_eq!((r.en_cara(5, false), r.en_cara(6, false), r.libre(2, false), r.libre(8, false)), (Some(srv.as_str()), None, Some(6), None));
+        assert_eq!(t.cambiar_unidades("R", 4), Err(5), "el servidor llega hasta la 5");
+        assert_eq!(t.mover("R", &srv, 1), None, "arriba hay dos equipos: no se mueve");
+        assert_eq!(t.rack("R").unwrap().equipos[&srv], 4);
+        assert_eq!(t.mover("R", &ups, 4), Some(srv.clone()), "del mismo alto: cambian de lugar");
+        assert_eq!((t.rack("R").unwrap().equipos[&srv], t.rack("R").unwrap().equipos[&ups]), (2, 4));
+        assert_eq!(t.mover("R", &sw, 3), Some(srv.clone()), "el servidor sube a la 1 y la 2, que quedaron libres");
+        assert_eq!((t.rack("R").unwrap().equipos[&srv], t.rack("R").unwrap().equipos[&sw]), (1, 3));
+        t.mover("R", &ups, 40);
+        assert_eq!(t.rack("R").unwrap().equipos[&ups], 11, "no se sale por abajo");
+        let leido = Rack::cargar(&c.join("racks").join("R.json")).unwrap();
+        assert_eq!(&leido, t.rack("R").unwrap());
+        t.sacar("R", &ups);
+        assert!(!t.rack("R").unwrap().altos.contains_key(&ups));
+        assert!(!t.poner_modelo(&srv, "Genérico Servidor 4U"), "abajo está el switch: no entra");
+        assert!(t.poner_modelo(&srv, ""));
+        assert_eq!(t.rack("R").unwrap().alto(&srv), 1);
+    }
+
+    #[test]
+    fn deshacer_devuelve_lugares_y_cables() {
+        let c = carpeta("deshacer");
+        let mut t = Taller::cargar(&c);
+        t.crear_rack("R");
+        let a = t.crear_switch("A", 24, 4, SWITCH_T);
+        let b = t.crear_switch("B", 24, 4, SWITCH_T);
+        t.agregar("R", &a);
+        t.agregar("R", &b);
+        t.conectar("R", (&a, -1), (&b, -1)).unwrap();
+        t.poner(&a, 5, &[("nombre", "PC".into())]);
+        let antes = t.rack("R").unwrap().clone();
+        t.mover("R", &b, 7);
+        t.sacar("R", &a);
+        assert!(t.rack("R").unwrap().cables.is_empty());
+        let despues = t.rack("R").unwrap().clone();
+        t.restaurar_rack(&antes);
+        assert_eq!(t.rack("R").unwrap(), &antes);
+        assert!(t.switch(&b).unwrap().puertos[&-1].enlace, "vuelve el uplink del cable");
+        t.restaurar_rack(&despues);
+        assert_eq!(t.rack("R").unwrap(), &despues);
+        assert!(!t.switch(&b).unwrap().puertos.contains_key(&-1));
+        assert_eq!(t.switch(&a).unwrap().puertos[&5].nombre, "PC", "lo cargado no se toca");
+        t.eliminar_switch(&a).unwrap();
+        t.restaurar_rack(&antes);
+        assert_eq!(t.rack("R").unwrap().equipos.len(), 1, "un equipo eliminado no vuelve");
     }
 }

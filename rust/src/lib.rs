@@ -3,6 +3,7 @@
 pub mod analizador;
 pub mod base;
 pub mod carpetas;
+pub mod catalogo;
 pub mod config_switch;
 pub mod consola;
 pub mod csvpy;

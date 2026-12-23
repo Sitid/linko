@@ -64,7 +64,7 @@ pub fn panel(ui: &mut Ui, est: &mut EstadoSwitch, taller: &mut Taller, dialogo: 
         est.elegido = None;
     }
     if est.elegido.is_none() {
-        est.elegido = taller.switches.first().map(|s| s.id.clone());
+        est.elegido = taller.switches.iter().find(|s| !s.sin_bocas()).map(|s| s.id.clone());
     }
 
     // ---------- barra ----------
@@ -72,8 +72,8 @@ pub fn panel(ui: &mut Ui, est: &mut EstadoSwitch, taller: &mut Taller, dialogo: 
         ui.label("Switch:");
         let actual = est.elegido.as_ref().and_then(|id| taller.switch(id)).map(|s| s.nombre.clone()).unwrap_or_default();
         egui::ComboBox::from_id_salt("switch_elegido").selected_text(actual).width(200.0).show_ui(ui, |ui| {
-            for sw in &taller.switches {
-                let etiqueta = if sw.es_patchera() { format!("{} (patchera)", sw.nombre) } else { sw.nombre.clone() };
+            for sw in taller.switches.iter().filter(|s| !s.sin_bocas()) {
+                let etiqueta = if sw.tipo != SWITCH_T { format!("{} ({})", sw.nombre, sw.tipo) } else { sw.nombre.clone() };
                 ui.selectable_value(&mut est.elegido, Some(sw.id.clone()), etiqueta);
             }
         });
@@ -126,7 +126,7 @@ pub fn panel(ui: &mut Ui, est: &mut EstadoSwitch, taller: &mut Taller, dialogo: 
 
     let Some(id) = est.elegido.clone() else {
         ui.add_space(40.0);
-        ui.label(egui::RichText::new("Para ir guardando cada equipo en su puerto, creá el switch con «Nuevo…».").strong());
+        ui.label(egui::RichText::new("Para ir guardando cada equipo en su puerto, creá el switch con «Nuevo…».").font(media(14.0)));
         return;
     };
 
@@ -169,7 +169,7 @@ pub fn panel(ui: &mut Ui, est: &mut EstadoSwitch, taller: &mut Taller, dialogo: 
     }
     est.firma = (sw.id.clone(), sw.cobre, sw.sfp);
     let ancho = ui.available_width();
-    let alto = (ancho / 7.5).clamp(80.0, (ui.available_height() * 0.5).max(80.0));
+    let alto = (ancho / 7.5 * sw.alto() as f32).clamp(80.0, (ui.available_height() * 0.5).max(80.0));
     let (respuesta, painter) = ui.allocate_painter(Vec2::new(ancho, alto + 26.0), Sense::click());
     let cara = Rect::from_min_size(respuesta.rect.min + Vec2::new(4.0, 13.0), Vec2::new(ancho - 8.0, alto));
     let mut colores: HashMap<i32, (Color32, String)> = HashMap::new();
@@ -187,7 +187,8 @@ pub fn panel(ui: &mut Ui, est: &mut EstadoSwitch, taller: &mut Taller, dialogo: 
             colores.insert(p, (c, ficha.map(etiqueta).unwrap_or_default()));
         }
     }
-    let geo = super::dibujo::equipo(&painter, cara, &sw, &|p| colores.get(&p).cloned(), ahora);
+    super::dibujo::sombra(&painter, cara, &sw);
+    let geo = super::dibujo::cara_con_bocas(&painter, cara, &sw, &|p| colores.get(&p).cloned(), ahora);
     est.geo = geo.clone();
     let puntero = respuesta.hover_pos();
     let sobre = puntero.and_then(|pt| geo.iter().find(|(_, r)| r.expand(2.0).contains(pt)).map(|(p, _)| *p));
