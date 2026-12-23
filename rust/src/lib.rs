@@ -11,6 +11,7 @@ pub mod csvpy;
 pub mod energia;
 pub mod escucha;
 pub mod excel;
+pub mod informe;
 pub mod modelo;
 pub mod npcap;
 pub mod optimizar;
